@@ -1,0 +1,10 @@
+# material do fabricante e dados do aparelho: não publicar
+apks/
+extraido/
+framework/
+decompilado/
+nativo/
+tools/
+logs/
+mapa-configuracoes.txt
+.directory

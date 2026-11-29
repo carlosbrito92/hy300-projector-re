@@ -1,0 +1,281 @@
+# Magcubic HY300 — como as configurações de projetor funcionam
+
+Objetivo: documentar o mecanismo para que um futuro Android custom possa incluir o projetor
+(keystone, foco, modo de projeção).
+
+Confiança: **[D]** lido no código decompilado (jadx) · **[V]** observado no aparelho · **[S]** `strings` em dex/so (nomes, sem lógica) · **[?]** hipótese.
+Método: `adb shell getprop`, `pm path`, `unzip` + `strings`, e jadx 1.5.7 em `services.jar` e no APK de Configurações
+(o `HotackSettings` decompilado ainda não foi lido a fundo).
+
+## Aparelho
+- SoC Allwinner H713 (`ro.hardware=sun50iw12p1`, `ro.board.platform=ares`), userspace ARMv7 32-bit, Android 11. [V]
+- Build: `h713_tuna_p3-user`, `UI_Veng.projector.20241211.154238`. [V]
+
+## Onde o estado vive: propriedades `persist.*` [V]
+Não há nada em `settings system/global`. O estado do projetor está em system properties:
+
+| Função | Propriedades | Valor atual |
+|---|---|---|
+| Keystone 4 pontos (principal) | `persist.sys.keystone.{lt,rt,lb,rb}` ("x,y") + `persist.sys.keystone.update=true` | lt=237,568 rt=1043,568 lb=180,101 rb=1100,101 |
+| Keystone, deslocamentos | `persist.display.keystone_{lt,rt,lb,rb}{x,y}` | 185/211 (topo), 140/140 (base) |
+| Suavização de borda | `persist.display.keystone.alias.{enable,edge,scale}` | 1 / 20 / 4 |
+| Ângulo | `persist.sys.keystoneAngle` | 19 |
+| Foco automático | `persist.sys.vafocus` | 1 |
+| Espelhos legados | `persist.hisi.keystone.*` (cópia dos valores acima), `persist.htc.keystone.{lt,rt,lb,rb}{x,y}` [S] | — |
+| Outras vistas no app [S] | `persist.sys.keystone_lr`, `persist.sys.obstacle`, `persist.sys.enablefans`, `persist.sys.camok` | não lidas |
+
+As props de keystone aparecem duplicadas em 3 prefixos (`sys`, `hisi`, `htc`/`display`): provável herança de SDKs
+diferentes. Qual delas o driver realmente consome está **[?]** — ver "Próximos passos".
+
+## Quem escreve: `HotackSettingsT08_QZ.apk` (`com.htc.htcsettings`) [S]
+- Caminho: `/product/app/HotackSettingsT08_QZ/`, com `lib/{arm64-v8a,armeabi-v7a}/libPxScale.so`.
+- É o app de Configurações do projetor (telas de keystone, zoom, modo de projeção, `desktoprearprojection`, auto keystone).
+- Grava as props acima via `android.os.SystemProperties` (reflexão; há helper com validação "key/value não nulo, ≤256 bytes").
+- Ao mudar o keystone envia o broadcast **`android.intent.hotack_keystone`** (`sendKeystoneBroadcast`). [S]
+- Usa `DisplayPQManager` (`factoryGetPanelValue` / `factorySetPanelValue`, chaves `E_AW_PANEL_CONFIG_*`, incluindo
+  `E_AW_PANEL_CONFIG_MIRROR`). Parece a API de painel/PQ da Allwinner; `MIRROR` é a candidata a controlar espelhamento
+  (modo teto/traseira). [S / ?]
+- `libPxScale.so`: exporta só `Java_com_htc_util_PxScale_getpxRatioxy` (razão de pixels x/y). Não aplica keystone. [S]
+- Auto keystone: ação `com.htc.auto_keystone`, chave `auto_keystone_on`. [S]
+- Autofoco: referencia `com.hysd.vafocus` / `com.hotack.lasertvfo` (`VajzActivity`). Não há pacote com esse nome [V]; o serviço
+  `com.hysd.vafocus.LocalService` é um serviço **externo** que o `services.jar` tenta iniciar e que **não está instalado** neste aparelho. [V]
+
+## `SettingsAssist.apk` (`com.softwinner.settingsassist`) — irrelevante para projeção [S]
+Manifesto só declara `OtaActivity` e `Recovery` (ações `softwinner.intent.action.otaactivity`/`RECOVREY`) e permissões de
+armazenamento. É o atalho de OTA/recovery, não mexe em keystone/foco.
+
+## Hipótese inicial do fluxo (SUPERADA — ver "Mecanismo confirmado")
+```
+UI (HotackSettings) --grava--> persist.sys.keystone.* + persist.sys.keystone.update=true
+                    --broadcast android.intent.hotack_keystone-->  ???  --> driver de display Allwinner (DE/keystone)
+```
+O elo `???` **não** está nos dois APKs, nem em daemon de `/system/bin` ou `/vendor/bin`, nem no `framework.jar`. Está em
+`services.jar` (system_server), que contém o broadcast, as props e `com.hysd.vafocus.LocalService` (seção abaixo). Ainda
+desconhecido: como o `services.jar` chega ao driver (JNI, `/sys` ou ioctl).
+
+## Para um Android custom — o que seria preciso replicar
+1. Driver/HAL de display do H713 com suporte a keystone (a parte do vendor; vem do firmware, não do app).
+2. **Patch do SurfaceFlinger** com a transação 1050 (8 floats = 4 cantos) — é onde o keystone realmente acontece —, mais o
+   código de `PhoneWindowManager`/`udduToTpPx` que calcula os pontos a partir do ângulo, ou uma reimplementação (a matemática
+   está decompilada em `decompilado/services/`).
+2b. Drivers de kernel/DT: sensor `stk83xx` (I2C 0x18, sysfs `cur_angle`/`cur_panelvalue`, UEvents `ANGLE`/`SWAY`),
+   `motor_ctr` (motor de foco) e `fan_ctrl`. Sem eles, nada acima funciona; vêm do kernel do vendor, não do Android.
+3. Uma UI que grave os 4 pontos (o app de Configurações atual é reaproveitável só se o resto existir).
+4. Modo de projeção: chave `E_AW_PANEL_CONFIG_MIRROR` via `DisplayPQManager` [?].
+5. Foco: hardware/serviço de `vafocus` — ainda desconhecido (motor? câmera? laser?).
+
+## Próximos passos (precisam de decisão/ação)
+- **jadx/apktool** para ler a lógica Java (hoje só temos nomes). Download foi bloqueado pelo classificador de permissões;
+  instalar manualmente ou autorizar. Alternativa: `sudo dnf install` se existir no repositório.
+- jadx instalado (`tools/jadx`, v1.5.7). `services.jar` e o Settings já decompilados em `decompilado/`.
+- Ler `udduToTpPx.getPxPoint` (matemática do keystone) e o lado do **SurfaceFlinger** (transação 1050): vem de `/system/bin/surfaceflinger`
+  ou `libsurfaceflinger.so` — aqui sim REA/Ghidra faz sentido (binário nativo ARM32).
+- Ler `decompilado/HotackSettings` (telas Keystone/Correct/Projection, `Config`) para ver quais props e broadcasts cada tela usa.
+- Confirmar se há autofoco: procurar o pacote `com.hysd.vafocus`/`com.hotack.lasertvfo` em outras partições (`/oem`, `/odm`).
+- Em tempo real: `adb logcat | grep -iE "keystone|vafocus|panel"` enquanto mexe no menu, e
+  `adb shell dumpsys display`/`getprop -w` para ver quais props mudam.
+- Achar quem consome `persist.sys.keystone.*`: `adb shell grep -rl keystone /vendor /system/lib* 2>/dev/null`.
+- REA/Ghidra só se o consumidor for uma `.so`/daemon nativo.
+
+## Framework (`/system/framework/framework.jar`, 27 MB, puxado para `framework/`) [S]
+`strings` nos dex do framework mostram:
+- `set_auto_keystone` / `get_auto_keystone` (classes2.dex) — o auto keystone tem hook no framework.
+- `KEYCODE_PRJ_KEYSTONE` (classes3.dex) — keycode dedicado de keystone, para o controle remoto.
+- **`DisplayPQManager` e `android.intent.hotack_keystone` NÃO estão no framework.jar.** A classe que o app de Configurações usa
+  vem de outro lugar (outro jar em `/system/framework`, `/system_ext` ou `/vendor`), ainda não localizado.
+  O consumidor do broadcast também não está aqui.
+
+## Onde está o consumidor do keystone: `services.jar` (system_server) [S]
+Busca por `grep -rlE "DisplayPQManager|hotack_keystone"` em `/system{,_ext,/vendor,/product,/odm,/oem}` achou só:
+`/system/framework/services.jar`, `/system/framework/oat/arm/services.art`, `/system_ext/priv-app/TvSettings/TvSettings.apk`,
+`/system/app/DragonBox/DragonBox.apk`.
+
+- **`services.jar` (classes.dex) contém**: `android.intent.hotack_keystone`, `com.htc.auto_keystone`, `keystone.set.floatview`,
+  **todas** as props `persist.sys.keystone.*`, `persist.hisi.keystone.*`, `persist.display.keystone_*`, `persist.sys.keystoneAngle`,
+  e a referência `com.hysd.vafocus.LocalService`, que é só um `ComponentName` (o serviço **não** está no `services.jar`; ver
+  "Mecanismo confirmado" abaixo).
+- **`DisplayPQManager`** está em `TvSettings.apk` (`com/android/tv/settings/device/displaysound/aw_displaysound/DisplayPQManager`),
+  isto é, é código Allwinner dentro do app padrão de TvSettings (e o HotackSettings embute o seu — o nome aparece nos dois). Não
+  é classe do framework.
+- **`DragonBox.apk`** (ferramenta de fábrica, desativada no lote 1) referencia `persist.sys.vafocus`: usada para calibrar/testar foco.
+
+## Mecanismo confirmado (decompilação com jadx 1.5.7) [D]
+[D] = lido no código decompilado em `decompilado/` (jadx). Todo o código relevante está em
+`com.android.server.policy.PhoneWindowManager` (`services.jar`, 7219 linhas): o fabricante enfiou a lógica do projetor no
+gerenciador de janelas. Classe auxiliar `udduToTpPx` (`getPxPoint`) é usada mas fica fora desse arquivo; ainda não lida.
+
+**1. Aplicação do keystone — SurfaceFlinger** [D]
+`efect_tp_correct(...)` faz uma transação Binder em `SurfaceFlinger` (interface `android.ui.ISurfaceComposer`), **código 1050**,
+com **8 floats** (4 cantos, x/y normalizados 0..1, na ordem lb, lt, rt, rb). Ou seja, o keystone é uma **modificação do
+SurfaceFlinger** (código de transação customizado), não um driver de display nem um app. É a peça-chave de um Android custom.
+
+**2. Cálculo (`recognizesKeystone(angulo)`)** [D]
+- Resolução-base: 1280x720 (T03: 1920x1080; T01A: 1024x600).
+- Entradas: ângulo de inclinação (inteiro), offsets manuais `persist.display.keystone_{ltx..rby}`, `persist.sys.zoom.value`
+  (8 inteiros, e/1000), limite `persist.sys.diff_value` (default 3: ignora variações menores) e |ângulo| < 45.
+- `udduToTpPx.getPxPoint(angulo, ...)` calcula os 4 pontos corrigidos; depois chama `efect_tp_correct`, grava
+  `persist.sys.keystone.{lt,lb,rt,rb}` (e cópia `persist.hisi.*`) como "x,y" em pixels, `...update=true`, e envia o
+  broadcast `keystone.set.floatview`. As props são **resultado**, não entrada: o aparelho recalcula a partir do ângulo.
+- `persist.sys.tpryauto` ("0" desliga a correção automática; default "1" = automática).
+
+**3. Gatilhos** [D]
+| Gatilho | Efeito |
+|---|---|
+| UEvent do driver do sensor, campo `ANGLE` | `recognizesKeystone(ANGLE)` — correção automática ao inclinar o projetor |
+| Broadcast `android.intent.hotack_keystone` (enviado pelo Settings) | recalcula com o último ângulo (`persist.sys.keystoneAngle`) |
+| Broadcast `com.htc.auto_keystone` | em 1 s lê `.../stk83xx/cur_angle` e recalcula (botão "auto keystone") |
+| Broadcast `android.intent.projective_mode` | grava `persist.sys.panelvalue` em `.../stk83xx/cur_panelvalue` e recalcula |
+| UEvent `SWAY` (balanço) com `persist.sys.vafocus=1` | `hotack.sensor.anti_shake=1` → tenta iniciar o autofoco (item 5) |
+
+**4. Hardware (caminhos sysfs, todos lidos/escritos por `PhoneWindowManager`)** [D]
+- Sensor de ângulo/orientação **stk83xx** (I2C): `/sys/devices/platform/soc@2900000/2502400.twi/i2c-1/1-0018/input/input4/stk83xx/`
+  com `cur_angle` (leitura) e `cur_panelvalue` (escrita). `panelvalue` 2/3 = modo espelhado (teto/traseira); o driver do
+  sensor precisa saber o modo para inverter o sinal do ângulo.
+- Motor de foco: `/sys/devices/platform/motor_ctr/motor_ctrl`. Teclas up/down escrevem um código inicial
+  (`UsbTerminalTypes.TERMINAL_USB_STREAMING` / `TERMINAL_IN_MIC` — reuso de constantes sem relação, valores 0x0101/0x0201 pela AOSP,
+  não verificados aqui) e, após 400 ms de tecla pressionada, repetem a cada 70 ms **"386"** (sobe) ou **"642"** (desce).
+  A leitura do mesmo arquivo informa fim de curso (`g_motor_upEnd` / `g_motor_dnEnd`). Foco é **manual por motor**.
+- Ventilador/USB: `/sys/devices/platform/fan_ctrl/{debug_fantrl,usba_sw}`; prop `persist.sys.htc_fanctrl`
+  (liga acima de ~85 em `debug_fantrl` nas séries T03/T08). Não é projeção, mas faz parte do mesmo hardware.
+- Presença de `/sys/devices/platform/prj343x/uevent` é testada no boot (módulo de projeção, função ainda desconhecida).
+
+**5. Autofoco (`com.hysd.vafocus`)** [D]
+Um runnable a cada 500 ms checa `hotack.sensor.anti_shake`; se "1", liga `hotack.vaf.runEnable=1` e inicia
+`com.hysd.vafocus.LocalService`. **Esse pacote não existe neste aparelho** [V], então a chamada falha e só é logada ("e: ...").
+Conclusão provável: este HY300 não tem autofoco funcional; só foco manual por motor (variante do código para outro modelo). [?]
+
+**Fluxo real**
+```
+Settings --grava persist.display.keystone_* / zoom.value--> broadcast hotack_keystone
+sensor stk83xx --UEvent ANGLE--> PhoneWindowManager.recognizesKeystone --getPxPoint--> 4 pontos
+   --> SurfaceFlinger (transação 1050, 8 floats)  +  grava persist.sys.keystone.* + broadcast keystone.set.floatview
+teclas de foco --> escreve 386/642 em motor_ctr/motor_ctrl (leitura = fim de curso)
+```
+
+## Matemática do keystone (`PhoneWindowManager$udduToTpPx.getPxPoint`) [D]
+Modelo de câmera pinhole, sem biblioteca nativa:
+1. Constantes por modelo (`persist.sys.prj.type`): meio-campo de visão horizontal `DU_LR_V` e vertical `DU_HP_V`, em graus.
+   `hy260`/`hy320mini` = 29.197099 / 17.344291; `hy350` = 21.62224 / 12.525836; `other` = lê `persist.sys.DU_LR_V`/`DU_HP_V`;
+   padrão (qualquer outro) = 20.344192 / 11.715471. **Este aparelho: `persist.sys.prj.type=hy260`, `Channel=HY260_EN_1113`.** [V]
+2. Projetor a 1500 unidades da tela; cantos da tela em ±1500·tan(FOV). Os 4 cantos atuais (entrada, em pixels) são
+   convertidos para esse espaço.
+3. Rotaciona os 8 pontos por `+ângulo` num plano y-z (`set_rotate_y` na verdade monta a matriz de rotação em torno do eixo X:
+   é **inclinação vertical**), reprojeta no plano da tela, corrige o paralelogramo mantendo a razão de aspecto (`d2`),
+   rotaciona de volta por `-ângulo`, reprojeta, normaliza para pixels (0..W-1, 0..H-1) e inverte o eixo y.
+4. Só corrige inclinação **vertical** automaticamente; o ajuste horizontal (esquerda/direita) é manual (ver Settings).
+
+Entrada real de `recognizesKeystone`: os 8 inteiros de **`persist.sys.zoom.value`** (frações ×1000 por canto, ordem
+lb,lt,rt,rb com x/y). Os `persist.display.keystone_*` são lidos e somados em variáveis (`i6..i13`) que **não chegam** a
+`getPxPoint` — aparentemente não usados nessa função [D, leitura minha, não testado]. Valor atual
+`zoom.value=167,166,167,167,167,167,167,166` ≈ cada canto recuado 16,7%: imagem em ~2/3 do quadro. [V]
+Valores atuais: `tpryauto=1`, `diff_value=3`, `panelvalue=0`. [V]
+
+## App de Configurações (`decompilado/HotackSettings`) [D]
+- `util/h.java`: grava `persist.sys.zoom.value` a partir de 8 valores `persist.display.keystone_*` (tela "zoom"/ScreenZoom),
+  e envia os broadcasts `android.intent.hotack_keystone` e `com.htc.auto_keystone`.
+- `KeystonecorrectionActivity`: liga/desliga com `persist.sys.prj.keystone`; ajuste manual em `persist.sys.prj.manualkeystone`
+  e **escreve direto `persist.sys.keystone.{lt,lb,rt,rb}` ("0,-N")** + `persist.sys.keystone.update=1` para a correção
+  horizontal (sem passar por `getPxPoint`). Também escreve `/sys/devices/ff140000.i2c/i2c-2/2-001b/panel_keystone_enbale`:
+  endereço de SoC **Rockchip** (`ff140000.i2c`), não Allwinner — código herdado e inerte: `/sys/devices/ff140000.i2c` **não existe** neste aparelho. [V]
+- Telas: `Projection{,2,3,4}Activity`, `ProjectionModeActivity`, `Correct*`, `ScreenZoomActivity`, `BrightnessActivity`,
+  `ColorTemperatureActivity`.
+- sysfs disponíveis no aparelho [V]: `motor_ctr/{motor_ctrl,motor_ctrl_no_limit,motor_ctrl_time,motor_limit}` e `stk83xx/{accel_enable,
+  accel_delay,angle_add_sub,angle_report,allreg,...}` Leitura (só leitura, 2026-11-29): `motor_limit=1`, `motor_ctrl=00.400.01`, `motor_ctrl_time=2`, `cur_angle=0`,
+  `cur_panelvalue=0`, `angle_report=12`, `accel_enable=1`.
+
+## Pendência futura: controlar o projetor pelo celular (sinal do controle remoto)
+Pedido do Carlos, ainda **não investigado**. Pontos de partida já conhecidos:
+- `framework.jar` define `KEYCODE_PRJ_KEYSTONE`; `PhoneWindowManager` intercepta teclas de motor (foco up/down) e de menu —
+  o controle chega ao sistema como `KeyEvent`, então descobrir quais keycodes cada botão gera é o primeiro passo
+  (`adb shell getevent -l` com o aparelho em repouso, apertando os botões).
+- Falta saber se o controle é **IR** (protocolo NEC/outro, com receptor no kernel) ou **Bluetooth/2.4 GHz**. Isso decide a rota:
+  IR → app de celular com emissor IR (a maioria dos celulares não tem), ou reproduzir o protocolo; BT/2.4 GHz → emular HID;
+  rede → `adb shell input keyevent <KEYCODE>` já funciona hoje pela LAN (ADB na porta 5555) como solução imediata,
+  mas deixa o ADB aberto na rede.
+- Também há broadcasts reutilizáveis (`android.intent.hotack_keystone`, `com.htc.auto_keystone`, `android.intent.projective_mode`).
+
+## Observação dinâmica (`scripts/observar.sh`, 2026-11-29, logs em `logs/observacao-20261129-133808/`) [V]
+Horários do logcat estão em UTC (3 h a menos que o relógio do PC). O usuário mexeu em keystone, zoom e modo de projeção.
+
+| Ação no menu | O que mudou | Caminho até o hardware |
+|---|---|---|
+| Keystone manual, canto a canto (~13:38:18–13:39:07) | `persist.sys.tpryauto` 1→0 ao entrar; só `persist.display.keystone_{ltx,lty,rtx,rty,lbx,lby,rbx,rby}` mudam, em passos de 1 (faixa vista ~100–167). **`persist.sys.keystone.*` não mudou.** | Settings (`util/h.java`) chama **`SurfaceFlinger.transact(1050)`** direto (linhas 66 e 94 do decompilado). No logcat: ~495 linhas `SurfaceFlinger: SF read float:` (≈8 floats por passo) e 61 linhas `h: rb_X … rb_Y …`. Sem `efect_tp_correct`: o `PhoneWindowManager` não participa. |
+| Sair/restaurar (~13:40:11–12) | os 8 `keystone_*` voltam ao valor inicial em ~30 ms; `tpryauto` 0→1; `sendKeystoneBroadcast` | `zy add keystone receiver!` → `duy:0.0` → `getPxPoint` → `efect_tp_correct ltx:0.1664:0.1611 rtx:0.1656:0.1611 lbx:0.1664:0.1653 rbx:0.1656:0.1653` → broadcast `keystone.set.floatview` (recebido pelo `PowerUI.Notification`). Confirma o fluxo automático lido no código. |
+| Zoom de tela (~13:39:07–13:39:21) | `persist.sys.zoom.value` e **`persist.vendor.overscan.main`** ("overscan N,N,N,N") mudam juntos (~6 ms de diferença), voltando ao original (`167,166,…` / `overscan 80,80,80,80`) | Relação observada: `overscan = 100 − 120 × recuo`, com recuo = `zoom/1000` (167→80; 158→81; 150→82; 108→87; 50→94; ~8→99). `overscan.main` é o provável consumidor pelo HWC/DRM; não verificado. |
+| Modo de projeção (~13:39:32–13:39:45) | `persist.sys.panelvalue` 0→1→2→3→0 (4 modos; não anotei qual é qual) | `tvserver` (HIDL `vendor.aw.homlet.tvsystem.tvserver@1.0::ITvServer`) → `THal_Vp_Wce_SetMirrorMode()` (`thal_display_wce.c`, `HAL_SX6/Display`) → `tvpqcontrol: doSetLvdsOSDVMirror enable=false/true`. É um **daemon nativo** da Allwinner; aqui sim há binário para analisar (REA/Ghidra). |
+
+Correções ao que eu tinha escrito antes:
+- **Existem dois caminhos para o SurfaceFlinger** (transação 1050 com 8 floats): o **manual** parte do Settings (usa
+  `persist.display.keystone_*`), e o **automático/por ângulo** parte do `PhoneWindowManager` (usa `persist.sys.zoom.value`
+  + ângulo). Minha leitura de que `persist.display.keystone_*` eram "não usadas" valia só para `recognizesKeystone`; elas
+  são a entrada do caminho manual.
+- Os 8 valores observados de `keystone_*` ao fim (~165) diferem dos que registrei no início (185/211/140…): o usuário alterou
+  entre as sessões. Valores finais da observação = iniciais (nada ficou alterado; `tpryauto=1`, `panelvalue=0`).
+- Foco e ângulo (`cur_angle`) não foram exercitados nesta rodada.
+
+## Lado nativo do keystone: SurfaceFlinger + `libkeystone.so` (`nativo/`) [S, só símbolos/strings]
+Binários puxados: `/system/bin/surfaceflinger` (8,9 KB, só o launcher), `/system/lib/libsurfaceflinger.so` (1,5 MB, ARM32,
+stripped) e **`/system/lib/libkeystone.so` (18 KB)**. `libsurfaceflinger.so` tem `NEEDED libkeystone.so` e importa
+`getKeyStoneMatrix(float*)`.
+
+- O keystone é uma **passada de GPU (OpenGL ES)** no compositor: o SurfaceFlinger tem uma etapa `keystoneRendering` com shader
+  `gl_Position = projection * ksproj` e loga `mKeystoneTran[%d][%d] = %f` (matriz 4x4) e `SF read float:%5f`. Não há
+  driver de display de hardware envolvido na deformação.
+- O SurfaceFlinger **lê as próprias props**: `persist.display.keystone_{ltx,lty,rtx,rty,lbx,lby,rbx,rby}`,
+  `persist.sys.keystone_vaf`, `persist.sys.keystone_vafaa` (nome sugere "anti-aliasing"; não confirmado) e
+  `persist.sys.projection`. As ~495 linhas `SF read float:` do teste são essa leitura.
+- `libkeystone.so` exporta `render_frame(uint, float*)`, `saveKeystonePara(float*, int, int)`, `draw_edge(int, int)`
+  (1316 bytes, a maior função), `createKeystoneShader`, `uploadPosition`, `checkErrors`, e dados `keystonex[16]`,
+  `keystoney[16]`, `gKeyStoneMatrix[16]`, `gLastTran`, além de programas GLSL (inclusive de conversão RGB→YUV, `gRgb2YuvProgram`).
+  Usa GLES 1/2/3, EGL e `libgui`.
+- **Ainda não lido:** o tratamento do código 1050 em `SurfaceFlinger::onTransact` (símbolo não exportado) e a conta da
+  homografia dentro de `libkeystone.so`. Precisa de disassembler ARM32; a máquina não tem (o `objdump` local é só x86).
+  No Fedora 45 há `binutils-arm-linux-gnu`, `rizin`, `radare2` e `python3-capstone` nos repositórios.
+
+Implicação para o custom: a deformação é **código de GPU num `libkeystone.so` do vendor linkado ao SurfaceFlinger**. Replicar
+= obter/reescrever essa lib (a matemática de homografia é pequena e padrão) e religar no `RenderEngine` do SurfaceFlinger do
+Android 11. É um patch de AOSP, não de app.
+
+## Apps de streaming: quem instalou e se são versões de TV [V]
+`installerPackageName` do `dumpsys package`; "leanback" = declara `LEANBACK_LAUNCHER`.
+
+| Pacote | Origem | Leanback | Observação |
+|---|---|---|---|
+| `com.netflix.mediaclient` 8.121.2 | **sem instalador registrado** (sideload/adb/pré-carga) | **não** | APK mobile, só `LAUNCHER` |
+| `com.google.android.youtube.tv` 2.12.08 | sem instalador registrado | sim | `targetSdk=29` |
+| `com.disney.disneyplus` 3.7.1 (2024-09) | `com.htc.storeos` (loja do fabricante) | sim | |
+| `com.amazon.amazonvideo.livingroom` 6.24.4 | `com.htc.storeos` | sim | |
+| `com.hbo.hbonow` | pré-instalado em `/oem/app/` | sim | |
+| `com.wbd.stream` | Play Store | sim | |
+| `tv.pluto.android` 5.47.1-leanback | Play Store | sim | |
+| `org.xbmc.kodi`, `org.courville.nova` | Play Store (cópia `/oem/app/` por baixo) | sim | |
+| `cm.aptoidetv.pt` 5.1.2 | pré-instalado em `/oem/app/` | sim | `targetSdk=27` |
+
+Conclusão: o Netflix é a única exceção sem leanback e não passou pela Play Store; os demais são de TV. Disney+ e Prime Video
+chegam por loja do fabricante, mas são builds de TV. A Play Store de TV (36.2.11) só é instalador de Kodi, Nova, WBD e Pluto.
+
+## Estado atual e pendências (2026-11-29, sessão pausada)
+**Feito:** baseline de pacotes; lote 1 desativado (9 pacotes, reiniciado, menu de projeção abre sem erro); mapeamento das
+props; decompilação do `services.jar` e do Settings; observação dinâmica do keystone, zoom e modo de projeção; análise de
+símbolos do SurfaceFlinger e do `libkeystone.so`.
+
+**Pendente, em ordem sugerida:**
+1. Instalar disassembler ARM32 (`sudo dnf install binutils-arm-linux-gnu rizin`) e ler: tratamento do código 1050 em
+   `SurfaceFlinger::onTransact` (`nativo/libsurfaceflinger.so`) e a homografia em `nativo/libkeystone.so`.
+2. Rodar `scripts/observar.sh` em modo guiado (rótulos + Enter) item a item: keystone vertical (topo/base), horizontal, zoom,
+   cada um dos 4 modos de projeção (anotar qual `panelvalue` é qual), foco (motor) e inclinação física com auto-keystone.
+3. Analisar o daemon `tvserver` (HIDL `ITvServer`, `thal_display_wce.c`) para o modo de projeção.
+4. Ler `decompilado/HotackSettings` (telas Projection*/Correct*) e `persist.sys.keystone_vaf*`.
+5. Sinal do controle remoto (ver "Pendência futura"), para controle pelo celular.
+6. Lote 2 de apps (decisão do Carlos: streaming, atualizadores/OTA). **Nada do lote 2 foi aplicado.**
+7. Antes de qualquer flash/ROM: guardar o firmware original do modelo (HY300/`sun50iw12p1`, build `UI_Veng.projector.20241211.154238`).
+
+**Desfazer o lote 1:** `adb shell pm enable <pacote>` (lista em `pacotes-baseline.txt`/seção 4.1 do handover).
+
+## Arquivos
+- `scripts/observar.sh` — observação só-leitura (mudanças de props + sysfs + logcat filtrado) em `logs/observacao-*/`.
+- `pacotes-baseline.txt` — pacotes antes de qualquer mudança. `mapa-configuracoes.txt` — saída dos `grep`.
+- `nativo/` — `libsurfaceflinger.so`, `libkeystone.so`, `surfaceflinger` · `decompilado/` — saída do jadx.
+- `apks/` — HotackSettingsT08_QZ, SettingsAssist, TvSettings, DragonBox · `framework/` — `framework.jar`, `services.jar` ·
+  `extraido/` — conteúdo descompactado (dados não confiáveis do aparelho).
+- Lote 1 aplicado (9 pacotes `disable-user`); reiniciar e testar o menu de projeção ainda pendente.
