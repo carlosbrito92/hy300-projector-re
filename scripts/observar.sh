@@ -2,12 +2,16 @@
 # Observação SOMENTE LEITURA do HY300 enquanto você mexe em keystone/foco/projeção.
 # - mostra mudanças de propriedades (getprop) e de atributos sysfs lidos, com horário
 # - mostra linhas de logcat relacionadas e guarda o logcat completo em arquivo
-# Uso: scripts/observar.sh [ip:porta]      (parar com Ctrl-C)
+# Uso: scripts/observar.sh <ip:porta>      (parar com Ctrl-C)
 # Modo guiado: antes de cada ação, digite um rótulo e Enter; vira [MARCA] no log e em marcas.txt.
 # Não escreve nada no aparelho.
 set -u
 
-DEV="${1:-192.168.2.176:5555}"
+DEV="${1:-${HY300_ADB:-}}"
+if [ -z "$DEV" ]; then
+  echo "Uso: $0 <ip:porta>   (ou defina HY300_ADB=ip:porta)" >&2
+  exit 2
+fi
 INTERVALO=0.5
 OUT="$(cd "$(dirname "$0")/.." && pwd)/logs/observacao-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"

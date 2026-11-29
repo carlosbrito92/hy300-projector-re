@@ -1,5 +1,6 @@
 # HY300 — engenharia reversa das configurações de projetor
 
+Guia informativo para quem tem o mesmo modelo e quer **limpá-lo (debloat)** e entender como ele funciona por dentro.
 Documentação (em português) de como o projetor **Magcubic HY300** (Allwinner H713, Android 11, userspace ARMv7)
 implementa keystone, zoom, foco e modo de projeção, com o objetivo de permitir que um **Android custom** futuro
 reproduza essas funções.
@@ -25,6 +26,7 @@ Detalhes, níveis de confiança ([D] código, [V] observado, [S] strings, [?] hi
 | Arquivo | O que é |
 |---|---|
 | `DOCUMENTACAO-PROJETOR.md` | Documento principal: mecanismo, matemática, fluxo, requisitos para um Android custom, pendências |
+| `DEBLOAT.md` | **Guia de limpeza**: o que desativar, o que não tocar, como desfazer, riscos (sem root, sem flash) |
 | `scripts/observar.sh` | Observação **somente leitura** via ADB: mudanças de props/sysfs + logcat filtrado; modo guiado com rótulos |
 | `pacotes-baseline.txt` | Pacotes do aparelho antes de qualquer alteração (para desfazer o debloat) |
 
