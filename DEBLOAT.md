@@ -54,6 +54,28 @@ Menu de projeção continuou abrindo sem erro após reiniciar. Foco/keystone em 
   `com.android.music`, `com.android.calculator2`, `com.android.bips`, `com.android.printspooler`,
   `com.android.printservice.recommendation`, `com.softwinner.awlivetv`.
 
+## Achado: `com.android.toofifi` (receptor de espelhamento, UID de sistema) [D, APK puxado e decompilado]
+Não estava no `pacotes-baseline.txt`; aparece em `/data/app` (`firstInstallTime` 2026-11-29). **Não foi desativado.**
+- **O que é:** receptor de projeção de tela sem fio (DLNA/UPnP via Cling, ijkplayer, libs do Huawei Cast+ como `libnstackx_*`,
+  `libHwDeviceAuthSDK`), do fornecedor `mphotool.com` ("Feitu"); o código se identifica como `app_flavor=HanYingH713TVApp`.
+  O pacote `com.mphotool.airplay` (AirPlay) segue o mesmo padrão de versão (`...2026092x`).
+- **Por que preocupa:** `sharedUserId=android.uid.system` (UID 1000) e assinado com a **chave de teste pública do AOSP**
+  (CN=Android, serial `b3998086d056cffa`, SHA-1 `27:19:6E:38:6B:87:5E:76:AD:F7:00:E7:EA:84:E4:C6:EE:E3:3D:FA`). Isso significa que
+  **qualquer APK assinado com essa chave pública e com `sharedUserId` de sistema ganha UID 1000 neste firmware**, não só este app.
+  Permissões: `INJECT_EVENTS`, `READ_FRAME_BUFFER`, `CAPTURE_VIDEO_OUTPUT`, `INSTALL_PACKAGES`/`REQUEST_INSTALL_PACKAGES`, câmera, microfone,
+  localização, `SYSTEM_ALERT_WINDOW`, `RECEIVE_BOOT_COMPLETED`. Para receber/controlar espelhamento essas permissões se justificam;
+  mas somadas ao UID de sistema o risco é alto se algum serviço dele aceitar entrada de rede.
+- **Rede:** consulta atualização em `https://server.mphotool.com/MPAPI/System/CheckUpdate` (baixa um APK e pede instalação por
+  intent, não vi instalação silenciosa) e tem uma tela "enviar log" que envia o **MAC** para `http://server.mphotool.com/FeituAppLogMgr/upview.php` (sem TLS).
+- **Não foi verificado:** o que os serviços exportados aceitam pela rede local, nem se há tráfego automático. Tratar como pendência.
+- **Antes de desativar:** o Miracast/AirPlay nativos (`miracastReceiver`, `airplaydmr2`) podem depender dele; teste o espelhamento depois.
+  Desfazer: `pm enable com.android.toofifi`.
+
+## Comparação com outra lista de debloat (um aparelho, um commit; vale como alerta, não como prova)
+- Coincide com o lote 1 daqui (fábrica/teste) e com `android.rockchip.update.service`, `com.android.nfc`.
+- Diverge: essa lista marca **"nunca desativar"** `com.softwinner.awlivetv`, `com.htc.closedialog`, `com.softwinner.update` e
+  `com.softwinner.settingsassist`, que o lote 2 acima trazia como candidatos. Tratar esses quatro como **"só com teste"** até haver prova.
+
 ## Sobre os apps de streaming [V]
 - **O Netflix instalado é o APK de celular** (8.121.2, só categoria `LAUNCHER`, sem `LEANBACK_LAUNCHER`), sem instalador
   registrado, apesar de o aparelho se declarar TV (`android.software.leanback`). Os outros apps de streaming são builds de TV.

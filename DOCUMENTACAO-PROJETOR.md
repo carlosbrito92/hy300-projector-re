@@ -134,7 +134,7 @@ SurfaceFlinger** (código de transação customizado), não um driver de display
 - Motor de foco: `/sys/devices/platform/motor_ctr/motor_ctrl`. Teclas up/down escrevem um código inicial
   (`UsbTerminalTypes.TERMINAL_USB_STREAMING` / `TERMINAL_IN_MIC` — reuso de constantes sem relação, valores 0x0101/0x0201 pela AOSP,
   não verificados aqui) e, após 400 ms de tecla pressionada, repetem a cada 70 ms **"386"** (sobe) ou **"642"** (desce).
-  A leitura do mesmo arquivo informa fim de curso (`g_motor_upEnd` / `g_motor_dnEnd`). Foco é **manual por motor**.
+  A leitura do mesmo arquivo informa fim de curso (`g_motor_upEnd` / `g_motor_dnEnd`). Este aparelho tem foco **manual por anel de rotação físico** [V, relato do dono]; o código do motor existe no `services.jar` (herdado de outras séries), mas não foi observado em uso aqui [?].
 - Ventilador/USB: `/sys/devices/platform/fan_ctrl/{debug_fantrl,usba_sw}`; prop `persist.sys.htc_fanctrl`
   (liga acima de ~85 em `debug_fantrl` nas séries T03/T08). Não é projeção, mas faz parte do mesmo hardware.
 - Presença de `/sys/devices/platform/prj343x/uevent` é testada no boot (módulo de projeção, função ainda desconhecida).

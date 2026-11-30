@@ -15,7 +15,7 @@ reproduza essas funções.
   O Settings e o `PhoneWindowManager` (`services.jar`) enviam 8 floats (4 cantos) pela transação Binder **1050**.
 - **Auto-keystone**: sensor `stk83xx` (I2C) reporta o ângulo; `PhoneWindowManager.recognizesKeystone` calcula os 4
   pontos (modelo pinhole, FOV por modelo em `persist.sys.prj.type`).
-- **Foco**: manual, por motor em `/sys/devices/platform/motor_ctr/motor_ctrl`. O autofoco (`com.hysd.vafocus`) não existe
+- **Foco**: manual, por anel físico neste aparelho. O código de motor (`/sys/devices/platform/motor_ctr/motor_ctrl`) existe no `services.jar`, mas não foi observado em uso. O autofoco (`com.hysd.vafocus`) não existe
   neste aparelho.
 - **Modo de projeção**: `panelvalue` → daemon nativo `tvserver` (HIDL) → `SetMirrorMode`.
 
