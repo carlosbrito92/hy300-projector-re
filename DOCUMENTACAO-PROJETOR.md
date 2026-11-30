@@ -228,9 +228,19 @@ stripped) e **`/system/lib/libkeystone.so` (18 KB)**. `libsurfaceflinger.so` tem
   (1316 bytes, a maior função), `createKeystoneShader`, `uploadPosition`, `checkErrors`, e dados `keystonex[16]`,
   `keystoney[16]`, `gKeyStoneMatrix[16]`, `gLastTran`, além de programas GLSL (inclusive de conversão RGB→YUV, `gRgb2YuvProgram`).
   Usa GLES 1/2/3, EGL e `libgui`.
-- **Ainda não lido:** o tratamento do código 1050 em `SurfaceFlinger::onTransact` (símbolo não exportado) e a conta da
-  homografia dentro de `libkeystone.so`. Precisa de disassembler ARM32; a máquina não tem (o `objdump` local é só x86).
-  No Fedora 45 há `binutils-arm-linux-gnu`, `rizin`, `radare2` e `python3-capstone` nos repositórios.
+- **Disassembly de `libkeystone.so` (`arm-linux-gnu-objdump -M force-thumb`, `rizin`; instalados, 2026-11-30)** [D, só o que
+  está dito]:
+  - `saveKeystonePara(float*, int, int)` só copia 8 floats (4 cantos, x e y) para globais e guarda largura/altura do
+    framebuffer.
+  - `getKeyStoneMatrix(float*)` tem só 2 `vdiv` e ~50 operações de ponto flutuante, sem laço: parece a conta fechada
+    "quadrado unitário → quadrilátero" (homografia) com saída em 16 floats (`gKeyStoneMatrix`) [?, contas não conferidas].
+  - A própria lib só lê `persist.display.keystone.alias.{scale,edge,enable}`; os cantos chegam por argumento.
+- **Quem lê as props de canto:** `libsurfaceflinger.so`. `keystone_ltx` é referenciada por duas funções de `SurfaceFlinger`
+  (`0xb2a66`, `0xb33be`) e `persist.sys.projection` por `GLESRenderEngine::setViewportAndProjection` (`0x11a9e6`).
+  Isso liga o **editor manual** (que só escreve `display.keystone_*`) ao SurfaceFlinger sem passar pelo `PhoneWindowManager`,
+  e explica por que aplica ao vivo sem broadcast [?, como o SF percebe a mudança — polling ou código 1050 — não lido].
+- **Ainda não lido:** corpo das funções em `0xb2a66`/`0xb33be`, o tratamento do código 1050 em `SurfaceFlinger::onTransact`
+  (símbolo não exportado) e a escala dos valores `display.keystone_*`.
 
 Implicação para o custom: a deformação é **código de GPU num `libkeystone.so` do vendor linkado ao SurfaceFlinger**. Replicar
 = obter/reescrever essa lib (a matemática de homografia é pequena e padrão) e religar no `RenderEngine` do SurfaceFlinger do
@@ -307,8 +317,9 @@ keystone (auto, calibração de ângulo e editor manual); análise de símbolos 
 Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 
 **Pendente, em ordem sugerida:**
-1. Instalar disassembler ARM32 (`sudo dnf install binutils-arm-linux-gnu rizin`) e ler: tratamento do código 1050 em
-   `SurfaceFlinger::onTransact` (`nativo/libsurfaceflinger.so`) e a homografia em `nativo/libkeystone.so`.
+1. Disassembler ARM32 já instalado (`rizin`, `arm-linux-gnu-objdump`). `libkeystone.so` lido em linhas gerais (seção
+   "Lado nativo"). Falta: corpo das funções do SurfaceFlinger em `0xb2a66`/`0xb33be`, tratamento do código 1050 em
+   `SurfaceFlinger::onTransact` (`nativo/libsurfaceflinger.so`) e conferir a homografia em `getKeyStoneMatrix`.
 2. ~~Observação guiada~~ **feita** (seção acima). Sobra a inclinação lateral e o corpo de `PrjScreen.set_angle_offset` no
    `framework.jar`.
 3. Analisar o daemon `tvserver` (HIDL `ITvServer`, `thal_display_wce.c`) para o modo de projeção.
