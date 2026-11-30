@@ -254,16 +254,63 @@ Android 11. É um patch de AOSP, não de app.
 Conclusão: o Netflix é a única exceção sem leanback e não passou pela Play Store; os demais são de TV. Disney+ e Prime Video
 chegam por loja do fabricante, mas são builds de TV. A Play Store de TV (36.2.11) só é instalador de Kodi, Nova, WBD e Pluto.
 
-## Estado atual e pendências (2026-11-29, sessão pausada)
+## Observação guiada (2026-11-29/30, `Settings > Projection setting`) [V]
+Feita com `scripts/observar.sh` em segundo plano, marcas gravadas à mão em `marcas.txt` (logs em `logs/`, fora do git). O menu
+tem três itens: **Screen Zoom**, **Projection Mode** e **Keystone Correction**. Os horários das marcas atrasam em relação ao
+evento; vale o horário do log.
+
+**Foco:** é **manual** (anel de rotação no projetor). Não passa pelo Android; `motor_ctr`/`persist.sys.vafocus` provavelmente
+são de outra variante [?].
+
+**Screen Zoom** — cada passo muda `persist.vendor.overscan.main` em +1 (80 → 100 no máximo, em saltos maiores se a tecla fica
+pressionada) e `persist.sys.zoom.value` cai de ~167 para 0. Os 4 cantos `persist.sys.keystone.*`/`persist.hisi.keystone.*`
+e `persist.display.keystone_*` são recalculados; o log mostra o broadcast `android.intent.hotack_keystone`, o recálculo no
+`PhoneWindowManager` (`duy`, `TP:`, `efect_tp_correct`) e `keystone.set.floatview`. Voltar ao mínimo restaura exatamente os
+valores iniciais. Zoom é digital (overscan + keystone), sem lente [?].
+
+**Projection Mode** — modal com 4 opções, gravadas em `persist.sys.panelvalue` e no sysfs `cur_panelvalue`; o
+`PhoneWindowManager` recebe o mesmo número como `mirror` e `currentvalue`:
+
+| Opção | `panelvalue` | Imagem |
+|---|---|---|
+| Rotate Front | 0 | normal |
+| Rotate Rear | 1 | espelhada |
+| Rotate Ceiling | 2 | invertida (180°) |
+| Rotate Rear Ceiling | 3 | espelhada e invertida |
+
+Bit 0 = espelhamento, bit 1 = inversão vertical.
+
+**Keystone Correction** — modal com *Auto* On/Off e *Initial angle correction*; com Auto Off aparece *Manual Down Keystone
+correction*.
+- **Sensor:** `stk83xx` é, na verdade, o acelerômetro **STK8BA53** (`chipinfo`), 3 eixos; não detecta obstrução. Leitura
+  bruta em `value` (x,y,z); `cur_angle` é a inclinação em graus (`duy` no log do `PhoneWindowManager`).
+- **Auto On** (`persist.sys.tpryauto=1`): o keystone acompanha a inclinação em tempo real e reescreve todas as props de
+  canto. Ligar o Auto de novo reconstrói os valores, descartando ajustes manuais e resets.
+- **Initial angle correction** (OK no aviso "Place the device on the horizontal plane…"): chama `PrjScreen.set_angle_offset()`
+  (reflexão em `com/htc/util/l.java`; corpo no `framework.jar`, não lido). Efeito observado: `cur_angle` e
+  `persist.sys.keystoneAngle` vão a 0 e o sysfs `angle_set` passa a guardar o ângulo bruto do momento (12 → 31 com o aparelho
+  levantado; → 4 nivelado). `offset` do hardware ficou `0x0 0x0 0x0`. **O valor original de fábrica (`angle_set=12`) foi
+  perdido**; só está no snapshot local. Refazer a calibração nivelada sobrescreve o valor, sem voltar ao de fábrica.
+- **Manual Down Keystone correction** (Auto Off): editor de 4 cantos; os números na tela são exatamente
+  `persist.display.keystone_{lt,rt,lb,rb}{x,y}`. OK escolhe o canto, setas ajustam em passos de +1 (Direita soma no x,
+  Baixo soma no y), Return sai sem aplicar nada extra, OK longo zera os 8 valores. Aplica ao vivo, mas **só escreve
+  `persist.display.keystone_*`**: não mexe em `sys.keystone.*`/`hisi.keystone.*` e não dispara o broadcast nem o recálculo
+  do `PhoneWindowManager`. Quem consome esse caminho é desconhecido [?] (pista para a análise do código nativo).
+- Valores em `display.keystone_*` são deslocamentos a partir do retângulo cheio (reset = 0) [?].
+
+**Não observado:** keystone horizontal separado (o menu não oferece), inclinação lateral, quem lê `display.keystone_*`.
+
+## Estado atual e pendências (2026-11-30)
 **Feito:** baseline de pacotes; lote 1 desativado (9 pacotes, reiniciado, menu de projeção abre sem erro); mapeamento das
-props; decompilação do `services.jar` e do Settings; observação dinâmica do keystone, zoom e modo de projeção; análise de
-símbolos do SurfaceFlinger e do `libkeystone.so`.
+props; decompilação do `services.jar` e do Settings; observação dinâmica e **guiada** de zoom, modo de projeção e
+keystone (auto, calibração de ângulo e editor manual); análise de símbolos do SurfaceFlinger e do `libkeystone.so`.
+Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 
 **Pendente, em ordem sugerida:**
 1. Instalar disassembler ARM32 (`sudo dnf install binutils-arm-linux-gnu rizin`) e ler: tratamento do código 1050 em
    `SurfaceFlinger::onTransact` (`nativo/libsurfaceflinger.so`) e a homografia em `nativo/libkeystone.so`.
-2. Rodar `scripts/observar.sh` em modo guiado (rótulos + Enter) item a item: keystone vertical (topo/base), horizontal, zoom,
-   cada um dos 4 modos de projeção (anotar qual `panelvalue` é qual), foco (motor) e inclinação física com auto-keystone.
+2. ~~Observação guiada~~ **feita** (seção acima). Sobra a inclinação lateral e o corpo de `PrjScreen.set_angle_offset` no
+   `framework.jar`.
 3. Analisar o daemon `tvserver` (HIDL `ITvServer`, `thal_display_wce.c`) para o modo de projeção.
 4. Ler `decompilado/HotackSettings` (telas Projection*/Correct*) e `persist.sys.keystone_vaf*`.
 5. Sinal do controle remoto (ver "Pendência futura"), para controle pelo celular.
@@ -278,4 +325,5 @@ símbolos do SurfaceFlinger e do `libkeystone.so`.
 - `nativo/` — `libsurfaceflinger.so`, `libkeystone.so`, `surfaceflinger` · `decompilado/` — saída do jadx.
 - `apks/` — HotackSettingsT08_QZ, SettingsAssist, TvSettings, DragonBox · `framework/` — `framework.jar`, `services.jar` ·
   `extraido/` — conteúdo descompactado (dados não confiáveis do aparelho).
-- Lote 1 aplicado (9 pacotes `disable-user`); reiniciar e testar o menu de projeção ainda pendente.
+- Lote 1 aplicado (9 pacotes `disable-user`), reiniciado, menu de projeção abre sem erro. Foco/keystone em uso real depois do lote:
+  zoom, modos e keystone foram exercitados na observação guiada acima.
