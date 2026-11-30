@@ -245,12 +245,19 @@ stripped) e **`/system/lib/libkeystone.so` (18 KB)**. `libsurfaceflinger.so` tem
   `0x3F50624DD2F1A9FC` = 0,001 (lida do pool de literais). Ou seja, **o valor da prop é em milésimos da tela**:
   `keystone_ltx=216` → 0,216. Reset do editor (0) = quadro cheio. Esse trecho roda na construção do SurfaceFlinger, não a cada
   mudança.
-- **Quem relê em tempo de execução** [?]: a releitura com o log `SF read float:%5f` está **dentro de
-  `SurfaceFlinger::onTransact`** (blocos de `case` em `0xc643a`, `0xc65f2`, `0xc6d96`, perto de `onTransact` em `0xc6078`),
-  chamada por transação Binder, o que bate com o código 1050. O corpo do `case` não foi lido: o Ghidra não resolveu a tabela de
-  saltos e só cobriu 16 bytes de `onTransact`.
-- **Ainda não lido:** qual código de transação dispara a releitura, quem (Settings/`PhoneWindowManager`/outro) a envia depois do
-  editor manual, e a conta dentro de `getKeyStoneMatrix`.
+- **Código de transação 1050 de `SurfaceFlinger::onTransact`** [D, `case` criado à mão no Ghidra; ver "Como reproduzir"]:
+  1. `onTransact` (`0xc6078`) tem `tbh` para os códigos 1 a 50 e, depois de uma checagem de permissão, outro `tbh` de **102
+     casos com base 1000** (tabela em `0xc61a2`). O índice 50 (código **1050**) vai para o bloco `0xc6420`.
+  2. O bloco lê **8 floats do Parcel** (um helper em `0x153d80`, parece `Parcel::readFloat` [?]), loga `SF read float:%5f` e
+     grava nos campos `this+0x45c … this+0x478`, os mesmos que o construtor preenche das props.
+  3. Em seguida faz `sprintf` + **`property_set`** nas 8 props `persist.display.keystone_{lbx,lby,ltx,lty,rtx,rty,rbx,rby}` e
+     ainda em `persist.sys.keystone_vaf` (nomes resolvidos pelo literal de cada chamada).
+  Consequência: **o SurfaceFlinger é quem grava `display.keystone_*`**, não o app. O editor manual só manda os 8 floats por
+  Binder; isso explica por que só essas props mudam, sem broadcast nem `PhoneWindowManager`, e por que aplica ao vivo.
+  Fora dos códigos 1000 a 1100 o `onTransact` repassa ao helper em `0x153d40`, provavelmente a classe base [?].
+- **Ainda não lido:** quem envia o 1050 (provável `DisplayPQManager`/`PrjScreen` do app de Configurações; não confirmado), o formato
+  exato do `sprintf` (se grava `float×1000` como inteiro), para que serve `persist.sys.keystone_vaf` no fim do bloco, e a
+  conta dentro de `getKeyStoneMatrix`.
 
 Implicação para o custom: a deformação é **código de GPU num `libkeystone.so` do vendor linkado ao SurfaceFlinger**. Replicar
 = obter/reescrever essa lib (a matemática de homografia é pequena e padrão) e religar no `RenderEngine` do SurfaceFlinger do
@@ -368,7 +375,15 @@ gravações estão marcadas.
   `analyzeHeadless tools/ghidra-proj sf -process libsurfaceflinger.so -noanalysis -readOnly -scriptPath scripts/ghidra -postScript
   DecompileAt.java 0xb25d0 0xb33be`. O script soma a base da imagem do Ghidra (0x10000) ao endereço do `rizin`/`readelf`.
 - Limite conhecido: o Ghidra **não resolve a tabela de saltos** do `SurfaceFlinger::onTransact`: a função sai com 16 bytes e os
-  `case` ficam sem função. Para ler esses blocos é preciso criar a função à mão ou usar o `rizin`.
+  `case` ficam sem função. Solução que funcionou, em três passos:
+  1. No `rizin`, achar o `tbh [pc, r0, lsl 1]` e decodificar a tabela: cada entrada é um halfword `e`, e o alvo é
+     `endereço_após_o_tbh + 2*e`. `s <bloco>; axt` mostra a tabela que referencia um bloco (`switch table (102 cases)`). Para o
+     código de transação, índice + base do `sub r0, rN, 0x3e8`.
+  2. Criar a função no bloco: `scripts/ghidra/CreateFunctionAt.java 0xc6420` (força `TMode=1`, desmonta, cria e **salva** no
+     projeto; rodar sem `-readOnly`).
+  3. Decompilar com `DecompileAt.java`. O bloco compartilha o *stack frame* de `onTransact`, então saem `unaff_r8`/`in_stack_*`
+     (r8 é o `this`) e os literais ficam como `_DAT_… + const`: resolver o endereço do texto lendo o literal e somando a
+     constante (menos a base 0x10000), mapeando virtual → arquivo pelos `PT_LOAD`.
 - REA (`morluto/rea`, npm `rea-agents`) é só um orquestrador MCP: usa Ghidra/IDA/Hopper como motor. Não foi instalado.
 
 ## Estado atual e pendências (2026-11-30)
@@ -378,7 +393,7 @@ keystone (auto, calibração de ângulo e editor manual); análise de símbolos 
 Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 
 **Pendente, em ordem sugerida:**
-1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais e os construtores do SurfaceFlinger decompilados. Falta: o `case` do `onTransact` que relê as props (código 1050?), quem o dispara e a conta de `getKeyStoneMatrix`.
+1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Falta: quem envia o 1050 (Settings?), o formato do `sprintf`, `persist.sys.keystone_vaf` e a conta de `getKeyStoneMatrix`.
 2. ~~Observação guiada~~ **feita** (seção acima). Sobra a inclinação lateral e o corpo de `PrjScreen.set_angle_offset` no
    `framework.jar`.
 3. Analisar o daemon `tvserver` (HIDL `ITvServer`, `thal_display_wce.c`) para o modo de projeção.
