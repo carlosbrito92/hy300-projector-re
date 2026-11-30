@@ -275,8 +275,21 @@ stripped) e **`/system/lib/libkeystone.so` (18 KB)**. `libsurfaceflinger.so` tem
     retângulo da proporção nova. Devolve 8 inteiros (Y invertido: `H − y`) e `[8] = 1` se resolveu; escreve os cantos no logcat (tag via `__android_log_print`).
   - Então **`zoom_scale` na tela de zoom é a proporção de tela (16:9 / 16:10 / 4:3), não a ampliação**; o keystone é reajustado ao trocar de proporção.
     Não consegui separar com certeza o papel do `float` (zoom×0,01) na assinatura: o decompilado confunde parâmetros de pilha [?].
+- **`getKeyStoneMatrix(float* oito)` em `libkeystone.so` [D, Ghidra; 0x31e8, 0x470 bytes]:** devolve uma **matriz 4×4** (16 floats) a partir dos 8 floats
+  (milésimos/1000, ou seja frações da tela). Passos:
+  1. **Cache:** se os 8 floats forem iguais (`memcmp` de 0x20 bytes) aos da chamada anterior, devolve a matriz guardada (`gKeyStoneMatrix`).
+  2. **Para NDC:** cada par vira coordenada de -1 a 1. Em X: `2v-1` ou `1-2v`; em Y: `2v-1` ou `1-2v`, conforme o canto
+     (o X dos dois cantos da direita é invertido, ou seja, o valor é um **recuo a partir da borda** da tela). Qualquer coordenada fora de
+     [-1, 1] gera log (`__android_log_print`) e **devolve a matriz guardada anterior** (valor inválido não deforma a tela).
+  3. **Homografia unitária→quadrilátero:** com os 4 pontos calcula `g` e `h` (denominador projetivo) por determinantes 2×2
+     (fórmula clássica de quadrado→quadrilátero), monta a 4×4 (`a b 0 g / d e 0 h / 0 0 1 0 / c f 0 1` [?]) e multiplica por duas matrizes
+     constantes (translação/escala 0,5 de [-1,1]↔[0,1]) via a função auxiliar `0x13658` (produto 4×4 [?]). O resultado é salvo em `gKeyStoneMatrix`.
+  4. `saveKeystonePara(float* oito, int largura, int altura)` só copia os 8 floats e o tamanho do framebuffer e escreve no log.
+  Implicação: **keystone = uma homografia 4×4 aplicada na passada de GPU** (`render_frame`), com valores inválidos ignorados. Para reproduzir
+  num Android custom basta calcular essa homografia dos 4 cantos e aplicá-la ao quad final. A associação exata dos pares aos nomes `lb/lt/rt/rb`
+  das props pode estar trocada em relação à geometria [?].
 - **Ainda não lido:** o formato exato do `sprintf` no SF (se grava o `float×1000` como inteiro; as props observadas sugerem que sim), para que
-  serve `persist.sys.keystone_vaf` no fim do bloco, o papel exato do `float` em `ratio_tra_point` e a conta dentro de `getKeyStoneMatrix`.
+  serve `persist.sys.keystone_vaf` no fim do bloco, o papel exato do `float` em `ratio_tra_point`.
 
 Implicação para o custom: a deformação é **código de GPU num `libkeystone.so` do vendor linkado ao SurfaceFlinger**. Replicar
 = obter/reescrever essa lib (a matemática de homografia é pequena e padrão) e religar no `RenderEngine` do SurfaceFlinger do
@@ -412,7 +425,7 @@ keystone (auto, calibração de ângulo e editor manual); análise de símbolos 
 Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 
 **Pendente, em ordem sugerida:**
-1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Remetente do 1050 confirmado (Settings, `util/h.java`). Falta: o formato do `sprintf`, `persist.sys.keystone_vaf`, o `float` de `ratio_tra_point` e a conta de `getKeyStoneMatrix`.
+1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Remetente do 1050 confirmado (Settings, `util/h.java`). Falta: o formato do `sprintf`, `persist.sys.keystone_vaf`, o `float` de `ratio_tra_point`.
 2. ~~Observação guiada~~ **feita** (seção acima). Sobra a inclinação lateral e o corpo de `PrjScreen.set_angle_offset` no
    `framework.jar`.
 3. Analisar o daemon `tvserver` (HIDL `ITvServer`, `thal_display_wce.c`) para o modo de projeção.
