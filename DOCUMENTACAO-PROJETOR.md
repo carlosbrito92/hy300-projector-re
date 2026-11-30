@@ -239,8 +239,18 @@ stripped) e **`/system/lib/libkeystone.so` (18 KB)**. `libsurfaceflinger.so` tem
   (`0xb2a66`, `0xb33be`) e `persist.sys.projection` por `GLESRenderEngine::setViewportAndProjection` (`0x11a9e6`).
   Isso liga o **editor manual** (que só escreve `display.keystone_*`) ao SurfaceFlinger sem passar pelo `PhoneWindowManager`,
   e explica por que aplica ao vivo sem broadcast [?, como o SF percebe a mudança — polling ou código 1050 — não lido].
-- **Ainda não lido:** corpo das funções em `0xb2a66`/`0xb33be`, o tratamento do código 1050 em `SurfaceFlinger::onTransact`
-  (símbolo não exportado) e a escala dos valores `display.keystone_*`.
+- **Decompilado com Ghidra 12.2 (2026-11-30)** [D]: `0xb25d0` e `0xb33be` são as **duas variantes do construtor de
+  `SurfaceFlinger`** (mesmo código). Cada uma lê as 8 props `persist.display.keystone_*` com
+  `property_get(nome, buf, padrão)` → `atof` → **× 0,001** → `float` nos campos `this+0x45c … this+0x478`. A constante é
+  `0x3F50624DD2F1A9FC` = 0,001 (lida do pool de literais). Ou seja, **o valor da prop é em milésimos da tela**:
+  `keystone_ltx=216` → 0,216. Reset do editor (0) = quadro cheio. Esse trecho roda na construção do SurfaceFlinger, não a cada
+  mudança.
+- **Quem relê em tempo de execução** [?]: a releitura com o log `SF read float:%5f` está **dentro de
+  `SurfaceFlinger::onTransact`** (blocos de `case` em `0xc643a`, `0xc65f2`, `0xc6d96`, perto de `onTransact` em `0xc6078`),
+  chamada por transação Binder, o que bate com o código 1050. O corpo do `case` não foi lido: o Ghidra não resolveu a tabela de
+  saltos e só cobriu 16 bytes de `onTransact`.
+- **Ainda não lido:** qual código de transação dispara a releitura, quem (Settings/`PhoneWindowManager`/outro) a envia depois do
+  editor manual, e a conta dentro de `getKeyStoneMatrix`.
 
 Implicação para o custom: a deformação é **código de GPU num `libkeystone.so` do vendor linkado ao SurfaceFlinger**. Replicar
 = obter/reescrever essa lib (a matemática de homografia é pequena e padrão) e religar no `RenderEngine` do SurfaceFlinger do
@@ -310,6 +320,57 @@ correction*.
 
 **Não observado:** keystone horizontal separado (o menu não oferece), inclinação lateral, quem lê `display.keystone_*`.
 
+## Como reproduzir: método, o que fazer e o que evitar
+Pensado para quem for repetir o estudo em outro HY300 (build `UI_Veng.projector.20241211.154238`). Leitura é segura; as
+gravações estão marcadas.
+
+**1. Conectar por ADB sobre rede**
+- Ativar a depuração por rede no projetor; `adb connect <ip>:5555`. O IP vem por DHCP e muda após reiniciar. Sem saber o
+  IP: `ip neigh` e testar a porta 5555 em cada vizinho (`bash -c 'echo > /dev/tcp/<ip>/5555'`).
+- **Não** gravar o IP em script ou documento (o `scripts/observar.sh` exige `ip:porta` ou `HY300_ADB`).
+
+**2. Observar enquanto se mexe no menu (`scripts/observar.sh`)**
+- Faça: rodar em segundo plano e gravar as marcas à mão, no mesmo formato do script:
+  `echo "$(date +%H:%M:%S.%N | cut -c1-12) [MARCA] texto" >> logs/<pasta>/marcas.txt`. As marcas só entram pelo teclado se o script
+  rodar num terminal interativo.
+- Faça: pedir ao operador **um passo por vez** e esperar 2 a 3 s; avisar **antes** de mexer. A marca sempre atrasa; vale o
+  horário do log, não o da mensagem.
+- Faça: filtrar o ruído (`AliveAppName`, `LastAppTime`, `top_app`, `iorapd`, `cur_angle` em repouso oscila entre 19 e 20).
+- Cuidado: o relógio do `logcat` do aparelho está 3 h atrás do relógio do PC; `mudancas-props.txt` usa o do PC.
+- Cuidado: comparar horários com `awk '$1>"HH:MM"'` falha na virada da meia-noite.
+- **Não** usar `pkill -f scripts/observar.sh` a partir do mesmo shell: o padrão casa com a própria linha de comando e derruba o
+  shell. Parar pelo id da tarefa ou por `kill <pid>`.
+- No `zsh`, `A="adb -s ip"; $A shell …` não divide a string: usar array `A=(adb -s ip:5555)` e `"${A[@]}"`.
+
+**3. Ler o sensor (sysfs)**
+- Faça: só `cat` de `cur_angle`, `cur_panelvalue`, `offset`, `angle_add_sub`, `angle_set`, `value`, `direction`, `range`,
+  `chipinfo`.
+- **Não** ler nem escrever `cali`, `selftest`, `sc7a20_reset`, `send`, `recv`, `fifo`, `allreg`: nomes de teste ou de reset e não
+  sei o efeito de ler.
+
+**4. Ações que gravam no aparelho (decidir antes)**
+- *Initial angle correction* grava `angle_set` e zera `cur_angle`. Tire antes `getprop | sort` e um `cat` dos atributos do sensor.
+  O valor de fábrica não volta (o botão grava o ângulo do momento). **Faça com o aparelho realmente nivelado.**
+- *Editor manual de cantos*: ajuste +1 e reset mexem só em `display.keystone_*` e são **descartados** ao ligar o Auto.
+- Zoom e modo de projeção são reversíveis (valores iniciais voltam exatos).
+
+**5. Disassembly e decompilação do código nativo**
+- Puxar com `adb pull /system/lib/libsurfaceflinger.so` e `libkeystone.so` para `nativo/` (fora do git).
+- `rizin` e `arm-linux-gnu-objdump -M force-thumb` (pacote `binutils-arm-linux-gnu`) bastam para ler funções pequenas
+  (`libkeystone.so`). Em Thumb, usar `rizin -b 16`. No `rizin` **não existe `pdc`**; e em binário stripped os nomes de função do
+  `rizin` são palpite (blocos de PLT aparecem como `sprintf…`).
+- Para xrefs: `s <endereço da string>; axt` (o `axt` precisa de *seek*). A leitura de constantes `double` do pool de literais só
+  funciona por endereço virtual no `rizin` (`px 16 @ addr`); o endereço de arquivo **não** é igual ao virtual neste ELF.
+- Para decompilar: Ghidra 12.2 (`https://github.com/NationalSecurityAgency/ghidra/releases`), **conferir o SHA-256** do release e
+  instalar o **JDK** (`sudo dnf install java-25-openjdk-devel`). Só o JRE falha com "Unable to prompt user for JDK path, no TTY".
+- Importar uma vez (cerca de 3 min para 1,5 MB):
+  `analyzeHeadless tools/ghidra-proj sf -import nativo/libsurfaceflinger.so -overwrite`; depois, por consulta:
+  `analyzeHeadless tools/ghidra-proj sf -process libsurfaceflinger.so -noanalysis -readOnly -scriptPath scripts/ghidra -postScript
+  DecompileAt.java 0xb25d0 0xb33be`. O script soma a base da imagem do Ghidra (0x10000) ao endereço do `rizin`/`readelf`.
+- Limite conhecido: o Ghidra **não resolve a tabela de saltos** do `SurfaceFlinger::onTransact`: a função sai com 16 bytes e os
+  `case` ficam sem função. Para ler esses blocos é preciso criar a função à mão ou usar o `rizin`.
+- REA (`morluto/rea`, npm `rea-agents`) é só um orquestrador MCP: usa Ghidra/IDA/Hopper como motor. Não foi instalado.
+
 ## Estado atual e pendências (2026-11-30)
 **Feito:** baseline de pacotes; lote 1 desativado (9 pacotes, reiniciado, menu de projeção abre sem erro); mapeamento das
 props; decompilação do `services.jar` e do Settings; observação dinâmica e **guiada** de zoom, modo de projeção e
@@ -317,9 +378,7 @@ keystone (auto, calibração de ângulo e editor manual); análise de símbolos 
 Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 
 **Pendente, em ordem sugerida:**
-1. Disassembler ARM32 já instalado (`rizin`, `arm-linux-gnu-objdump`). `libkeystone.so` lido em linhas gerais (seção
-   "Lado nativo"). Falta: corpo das funções do SurfaceFlinger em `0xb2a66`/`0xb33be`, tratamento do código 1050 em
-   `SurfaceFlinger::onTransact` (`nativo/libsurfaceflinger.so`) e conferir a homografia em `getKeyStoneMatrix`.
+1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais e os construtores do SurfaceFlinger decompilados. Falta: o `case` do `onTransact` que relê as props (código 1050?), quem o dispara e a conta de `getKeyStoneMatrix`.
 2. ~~Observação guiada~~ **feita** (seção acima). Sobra a inclinação lateral e o corpo de `PrjScreen.set_angle_offset` no
    `framework.jar`.
 3. Analisar o daemon `tvserver` (HIDL `ITvServer`, `thal_display_wce.c`) para o modo de projeção.
