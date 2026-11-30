@@ -265,8 +265,18 @@ stripped) e **`/system/lib/libkeystone.so` (18 KB)**. `libsurfaceflinger.so` tem
     separados por vírgula (**o valor do zoom é a lista dos 4 cantos**, não um escalar); `h.d(true)` também envia ao SF. Com `persist.sys.camok=1`,
     o zoom reescala os cantos do keystone via `util/m.a(...)` (usa `zoom_scale`, `zoom_scale_old`); senão grava só `persist.vendor.overscan.main`.
   - `h.v()` zera os 8 valores (reset do editor); `h.s()` lê as props para os campos.
+- **`libPxScale.so` (`PxScale.getpxRatioxy`) [D, Ghidra; `adb pull /product/app/HotackSettingsT08_QZ/lib/arm/libPxScale.so`]:** 13 KB, ARM32,
+  duas funções reais: `ratio_tra_point(int*,int*,int*,int,int,float,int,int)` (0xaa0) e `jz_para` (0x840). É matemática pura, sem GPU:
+  - `jz_para` monta e resolve um **sistema linear 8×8** (Gauss-Jordan com pivô parcial; aborta se o pivô for ~0) = os 8 coeficientes de uma
+    **homografia** que leva 4 pontos de origem a 4 de destino. Aplicação em `ratio_tra_point`: `x' = (a·x + b·y + c) / (g·x + h·y + 1)`, idem `y'`.
+  - `ratio_tra_point` recebe os 4 cantos atuais do keystone (X[4], Y[4], em pixels de 1920×1080), os modos de proporção **antigo e novo**
+    (`zoom_scale_old`/`zoom_scale`: 0 = 16:9, 1 = 16:10, 2 = 4:3; constantes 9/16, 10/16 e 3/4 no código) e a altura/largura do painel. Monta o retângulo
+    ideal de cada proporção centrado na tela (letterbox), calcula a homografia entre o retângulo antigo e o quadrilátero atual e a aplica ao
+    retângulo da proporção nova. Devolve 8 inteiros (Y invertido: `H − y`) e `[8] = 1` se resolveu; escreve os cantos no logcat (tag via `__android_log_print`).
+  - Então **`zoom_scale` na tela de zoom é a proporção de tela (16:9 / 16:10 / 4:3), não a ampliação**; o keystone é reajustado ao trocar de proporção.
+    Não consegui separar com certeza o papel do `float` (zoom×0,01) na assinatura: o decompilado confunde parâmetros de pilha [?].
 - **Ainda não lido:** o formato exato do `sprintf` no SF (se grava o `float×1000` como inteiro; as props observadas sugerem que sim), para que
-  serve `persist.sys.keystone_vaf` no fim do bloco, a matemática de `util/m.a` e a conta dentro de `getKeyStoneMatrix`.
+  serve `persist.sys.keystone_vaf` no fim do bloco, o papel exato do `float` em `ratio_tra_point` e a conta dentro de `getKeyStoneMatrix`.
 
 Implicação para o custom: a deformação é **código de GPU num `libkeystone.so` do vendor linkado ao SurfaceFlinger**. Replicar
 = obter/reescrever essa lib (a matemática de homografia é pequena e padrão) e religar no `RenderEngine` do SurfaceFlinger do
@@ -402,7 +412,7 @@ keystone (auto, calibração de ângulo e editor manual); análise de símbolos 
 Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 
 **Pendente, em ordem sugerida:**
-1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Remetente do 1050 confirmado (Settings, `util/h.java`). Falta: o formato do `sprintf`, `persist.sys.keystone_vaf`, `util/m.a` e a conta de `getKeyStoneMatrix`.
+1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Remetente do 1050 confirmado (Settings, `util/h.java`). Falta: o formato do `sprintf`, `persist.sys.keystone_vaf`, o `float` de `ratio_tra_point` e a conta de `getKeyStoneMatrix`.
 2. ~~Observação guiada~~ **feita** (seção acima). Sobra a inclinação lateral e o corpo de `PrjScreen.set_angle_offset` no
    `framework.jar`.
 3. Analisar o daemon `tvserver` (HIDL `ITvServer`, `thal_display_wce.c`) para o modo de projeção.
