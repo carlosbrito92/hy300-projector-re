@@ -255,9 +255,18 @@ stripped) e **`/system/lib/libkeystone.so` (18 KB)**. `libsurfaceflinger.so` tem
   Consequência: **o SurfaceFlinger é quem grava `display.keystone_*`**, não o app. O editor manual só manda os 8 floats por
   Binder; isso explica por que só essas props mudam, sem broadcast nem `PhoneWindowManager`, e por que aplica ao vivo.
   Fora dos códigos 1000 a 1100 o `onTransact` repassa ao helper em `0x153d40`, provavelmente a classe base [?].
-- **Ainda não lido:** quem envia o 1050 (provável `DisplayPQManager`/`PrjScreen` do app de Configurações; não confirmado), o formato
-  exato do `sprintf` (se grava `float×1000` como inteiro), para que serve `persist.sys.keystone_vaf` no fim do bloco, e a
-  conta dentro de `getKeyStoneMatrix`.
+- **Remetente do 1050 [D, `decompilado/HotackSettings`, `com/htc/util/h.java`]:** o próprio app de Configurações (não `DisplayPQManager`).
+  `h.c()` e `h.d(boolean)` fazem `ServiceManager.getService("SurfaceFlinger")`, `writeInterfaceToken("android.ui.ISurfaceComposer")`,
+  8× `writeFloat(valor * 0.001)` e `transact(1050, parcel, null, 0)`. Os `valor` são inteiros em **milésimos da tela** (pixel×1000/1920 em X,
+  ×1000/1080 em Y; `h.t()` faz a conversão) e a **ordem dos 8 floats** é: `lbx, lby, ltx, lty, rtx, rty, rbx, rby`
+  (campos `f,g,j,k,l,m,h,i`). Isso confirma o `×0.001` do lado do SF (props `persist.display.keystone_*` guardam o inteiro).
+  - `h.y(i, canto)` (editor manual): limita o deslocamento (máx. 500 = metade da tela por eixo) e chama `c()`.
+  - **`ScreenZoomActivity` também passa pelo 1050:** `h.d(true/false)`. `h.d(false)` só grava `persist.sys.zoom.value` com os mesmos 8 inteiros
+    separados por vírgula (**o valor do zoom é a lista dos 4 cantos**, não um escalar); `h.d(true)` também envia ao SF. Com `persist.sys.camok=1`,
+    o zoom reescala os cantos do keystone via `util/m.a(...)` (usa `zoom_scale`, `zoom_scale_old`); senão grava só `persist.vendor.overscan.main`.
+  - `h.v()` zera os 8 valores (reset do editor); `h.s()` lê as props para os campos.
+- **Ainda não lido:** o formato exato do `sprintf` no SF (se grava o `float×1000` como inteiro; as props observadas sugerem que sim), para que
+  serve `persist.sys.keystone_vaf` no fim do bloco, a matemática de `util/m.a` e a conta dentro de `getKeyStoneMatrix`.
 
 Implicação para o custom: a deformação é **código de GPU num `libkeystone.so` do vendor linkado ao SurfaceFlinger**. Replicar
 = obter/reescrever essa lib (a matemática de homografia é pequena e padrão) e religar no `RenderEngine` do SurfaceFlinger do
@@ -393,7 +402,7 @@ keystone (auto, calibração de ângulo e editor manual); análise de símbolos 
 Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 
 **Pendente, em ordem sugerida:**
-1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Falta: quem envia o 1050 (Settings?), o formato do `sprintf`, `persist.sys.keystone_vaf` e a conta de `getKeyStoneMatrix`.
+1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Remetente do 1050 confirmado (Settings, `util/h.java`). Falta: o formato do `sprintf`, `persist.sys.keystone_vaf`, `util/m.a` e a conta de `getKeyStoneMatrix`.
 2. ~~Observação guiada~~ **feita** (seção acima). Sobra a inclinação lateral e o corpo de `PrjScreen.set_angle_offset` no
    `framework.jar`.
 3. Analisar o daemon `tvserver` (HIDL `ITvServer`, `thal_display_wce.c`) para o modo de projeção.
