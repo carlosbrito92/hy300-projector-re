@@ -222,8 +222,8 @@ stripped) e **`/system/lib/libkeystone.so` (18 KB)**. `libsurfaceflinger.so` tem
   `gl_Position = projection * ksproj` e loga `mKeystoneTran[%d][%d] = %f` (matriz 4x4) e `SF read float:%5f`. Não há
   driver de display de hardware envolvido na deformação.
 - O SurfaceFlinger **lê as próprias props**: `persist.display.keystone_{ltx,lty,rtx,rty,lbx,lby,rbx,rby}`,
-  `persist.sys.keystone_vaf`, `persist.sys.keystone_vafaa` (nome sugere "anti-aliasing"; não confirmado) e
-  `persist.sys.projection`. As ~495 linhas `SF read float:` do teste são essa leitura.
+  `persist.sys.keystone_vaf` e `persist.sys.projection`. (`keystone_vafaa` **não é prop**: é só parte de uma mensagem de log, ver o bloco do
+  código 1050.) As ~495 linhas `SF read float:` do teste são essa leitura.
 - `libkeystone.so` exporta `render_frame(uint, float*)`, `saveKeystonePara(float*, int, int)`, `draw_edge(int, int)`
   (1316 bytes, a maior função), `createKeystoneShader`, `uploadPosition`, `checkErrors`, e dados `keystonex[16]`,
   `keystoney[16]`, `gKeyStoneMatrix[16]`, `gLastTran`, além de programas GLSL (inclusive de conversão RGB→YUV, `gRgb2YuvProgram`).
@@ -288,8 +288,15 @@ stripped) e **`/system/lib/libkeystone.so` (18 KB)**. `libsurfaceflinger.so` tem
   Implicação: **keystone = uma homografia 4×4 aplicada na passada de GPU** (`render_frame`), com valores inválidos ignorados. Para reproduzir
   num Android custom basta calcular essa homografia dos 4 cantos e aplicá-la ao quad final. A associação exata dos pares aos nomes `lb/lt/rt/rb`
   das props pode estar trocada em relação à geometria [?].
-- **Ainda não lido:** o formato exato do `sprintf` no SF (se grava o `float×1000` como inteiro; as props observadas sugerem que sim), para que
-  serve `persist.sys.keystone_vaf` no fim do bloco, o papel exato do `float` em `ratio_tra_point`.
+- **`persist.sys.keystone_vaf` [D, literais do final do `case` 1050 resolvidos com a tabela PT_LOAD]:** depois de gravar as 8 props, o SF faz
+  `property_get("persist.sys.keystone_vaf", "0")`. Se o valor for exatamente `"1"`: loga em nível erro (tag `SurfaceFlinger`) a mensagem
+  `"SF read  persist.sys.keystone_vafaa"`, **força 4 redesenhos** (4× `MessageQueue::refresh` com `usleep(0x6a4)` ≈ 1,7 ms entre eles, marcando o
+  flag de "precisa recompor" do SF) e depois **regrava a mesma prop** com o resultado de um `sprintf` de buffer zerado (provavelmente `"0"` ou vazio
+  [?]), ou seja, é uma **flag de pedido único**: quem pôr `1` faz o próximo keystone repintar a tela à força e o SF a limpa. Nenhum app do
+  aparelho (Settings, services.jar) grava essa prop [S: busca no decompilado sem ocorrências]; `getprop` no aparelho não a mostra (nunca setada).
+  O significado do nome "vaf" não é conhecido. Não confunda com `persist.sys.vafocus`/`hotack.vaf.runEnable`
+  (autofoco, outra coisa).
+- **Ainda não lido:** o formato exato do `sprintf` no SF (se grava o `float×1000` como inteiro; as props observadas sugerem que sim), o papel exato do `float` em `ratio_tra_point`.
 
 Implicação para o custom: a deformação é **código de GPU num `libkeystone.so` do vendor linkado ao SurfaceFlinger**. Replicar
 = obter/reescrever essa lib (a matemática de homografia é pequena e padrão) e religar no `RenderEngine` do SurfaceFlinger do
@@ -425,11 +432,11 @@ keystone (auto, calibração de ângulo e editor manual); análise de símbolos 
 Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 
 **Pendente, em ordem sugerida:**
-1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Remetente do 1050 confirmado (Settings, `util/h.java`). Falta: o formato do `sprintf`, `persist.sys.keystone_vaf`, o `float` de `ratio_tra_point`.
+1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Remetente do 1050 confirmado (Settings, `util/h.java`). Falta: o formato do `sprintf`, o `float` de `ratio_tra_point`.
 2. ~~Observação guiada~~ **feita** (seção acima). Sobra a inclinação lateral e o corpo de `PrjScreen.set_angle_offset` no
    `framework.jar`.
 3. Analisar o daemon `tvserver` (HIDL `ITvServer`, `thal_display_wce.c`) para o modo de projeção.
-4. Ler `decompilado/HotackSettings` (telas Projection*/Correct*) e `persist.sys.keystone_vaf*`.
+4. Ler `decompilado/HotackSettings` (telas Projection*/Correct*).
 5. Sinal do controle remoto (ver "Pendência futura"), para controle pelo celular.
 6. Lote 2 de apps (decisão do Carlos: streaming, atualizadores/OTA). **Nada do lote 2 foi aplicado.**
 7. Antes de qualquer flash/ROM: guardar o firmware original do modelo (HY300/`sun50iw12p1`, build `UI_Veng.projector.20241211.154238`).
