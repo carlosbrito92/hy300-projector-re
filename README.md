@@ -28,6 +28,8 @@ Detalhes, níveis de confiança ([D] código, [V] observado, [S] strings, [?] hi
 | `DOCUMENTACAO-PROJETOR.md` | Documento principal: mecanismo, matemática, fluxo, requisitos para um Android custom, pendências |
 | `DEBLOAT.md` | **Guia de limpeza**: o que desativar, o que não tocar, como desfazer, riscos (sem root, sem flash) |
 | `scripts/observar.sh` | Observação **somente leitura** via ADB: mudanças de props/sysfs + logcat filtrado; modo guiado com rótulos |
+| `exemplos/launcher-lista/` | Layout de exemplo para trocar a tela inicial do launcher por uma lista (sem material do fabricante) |
+| `scripts/gerar-glifos-launcher.py` | Gera os ícones cinza do exemplo a partir do seu APK decodificado |
 | `pacotes-baseline.txt` | Pacotes do aparelho antes de qualquer alteração (para desfazer o debloat) |
 
 ## Reproduzir
@@ -73,8 +75,9 @@ Datas = dia do commit (fuso do autor, UTC-3). Confiança: **[D]** código lido �
 | 2026-12-01 | `d35ca08` | `float` de `ratio_tra_point` = fator de zoom (overscan 80–100 → 0,80–1,00) que escala o retângulo de destino antes da homografia; `MirrorMode`: **testado** Front/Rear/Ceiling/Rear Ceiling → `.ini` 0/1/3/2 (tabela de espelhamento confirmada); falta reiniciar para provar o 3→0; teste do menu minimalista registrado como pendência | D/V/? | DP "`tvserver`", "Pendência: teste do menu minimalista" |
 | 2026-12-01 | `5146d9c` | **Reinício com Ceiling testado:** o `.ini` está em 0 quando o `tvserver` sobe e volta a 3 segundos depois (reaplicado de `panelvalue`, coerente com a tabela); escritor que zera o `.ini` no boot não identificado | V/? | DP "`tvserver`" |
 | 2026-12-01 | `0ae0760` | **Ninguém zera o `.ini` no boot** (correção): com registrador no aparelho, o `.ini` ficou em 3 e não foi tocado, mas o `tvserver` logou `iniMirrorMode = 0`; o analisador sobre o arquivo real devolve 3, logo ele lê outra cópia (provável modelo `/vendor/etc/tvconfig/panel_config/`, `MirrorMode=0`); estado inicial da tabela = 0; o `3→0` das 19:18 segue sem explicação | D/V/? | DP "`tvserver`" |
-| 2026-12-01 | este commit | **Menu minimalista do Settings medido:** trocar os PNGs dos 8 blocos por formas XML reduz o PSS do Settings em ~9,7 MB (−27%; gráficos −6,4 MB); abertura a quente e a frio sem diferença | V | DP "Teste do menu minimalista" |
-| 2026-12-01 | este commit | **Launcher:** fundo azul da tela inicial trocado por preto (APK refeito e instalado, confirmado por captura); o launcher embute um SDK de anúncios (`api.360mads.com`, HTTP) que envia MAC e id do aparelho na ativação; execução remota de comandos não encontrada; tráfego não observado | D/V/? | DP "Launcher: fundo preto e o anúncio", DB |
+| 2026-12-01 | `3e52261` | **Menu minimalista do Settings medido:** trocar os PNGs dos 8 blocos por formas XML reduz o PSS do Settings em ~9,7 MB (−27%; gráficos −6,4 MB); abertura a quente e a frio sem diferença | V | DP "Teste do menu minimalista" |
+| 2026-12-01 | `3e52261` | **Launcher:** fundo azul da tela inicial trocado por preto (APK refeito e instalado, confirmado por captura); o launcher embute um SDK de anúncios (`api.360mads.com`, HTTP) que envia MAC e id do aparelho na ativação; execução remota de comandos não encontrada; tráfego não observado | D/V/? | DP "Launcher: fundo preto e o anúncio", DB |
+| 2026-12-01 | este commit | **Tela inicial do launcher como lista (com `exemplos/launcher-lista/` e gerador de glifos) em cinza neutro** (ícone + texto, sem a grade colorida); `bringToFront()` do foco reordena filhos de `LinearLayout` (usar `RelativeLayout`); a arte de Netflix/YouTube/App Store vem de arquivo em `mainApp.iconPath`, não do APK | V/D | DP "Launcher: fundo preto e o anúncio" |
 
 **Para quem contribui:** cada commit que traz um achado novo deve acrescentar uma linha acima (data, commit, resumo, confiança, seção).
 

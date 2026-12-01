@@ -591,7 +591,16 @@ O launcher é `com.htc.htclauncherhighenglishd08` (1.7.10, `sharedUserId=android
 - Outros SDKs no mesmo APK: estatísticas da Baidu (`StatService.start` na tela inicial) e `com.zeasn.plugin` (carregamento de plugins com `ClassLoaderHookManager`; não analisado).
 - Os logs do SDK só saem com `persist.htc.log_switch=true` (padrão falso), então o log do aparelho não prova nem refuta o tráfego. **Não observei a rede**; falta capturar o DNS/HTTP para confirmar.
 
-Como o launcher roda com UID de sistema, qualquer código que ele carregue por esse SDK tem esse privilégio; por isso vale tratar como risco. **Opção, não aplicada:** neutralizar `HomeActivity.z()` e o `AdService` com um patch em smali (retornar logo), ou trocar o launcher por outro (requer cuidado: o menu de projeção depende do Settings, não do launcher).
+**Tela inicial em lista, cinza neutro [V] (2026-12-01).** `layout_home_activity.xml` reescrito: em vez da grade de 8 blocos coloridos, uma coluna de linhas (560×52 px, espaçadas 8 px) com ícone cinza claro `#D8D8D8` e texto `#E0E0E0` sobre placa `#1C1C1C` (foco/pressionado `#4E4E4E`); relógio, ícones de estado e o "+ Add" ficam onde estavam. Instalado com `adb install -r` e confirmado por capturas de tela (inclusive navegação com o D-pad).
+Lições do código, úteis para quem for refazer:
+- **Os IDs e tipos precisam ser mantidos** (`home_*_rl` como `RelativeLayout`, `home_*_tv` como `MyGridViewTextView`, `gtv_banner` como `Banner`, `ad_contain`/`ad_contain2`/`whale_view` como `FrameLayout`): `HomeActivity` os liga por ID e todos os usados existem no layout novo.
+- **A arte de Netflix, YouTube e App Store não vem do APK.** `HomeActivity.E()` lê da tabela `mainApp` (`iconPath`) e, se o arquivo existir, aplica como `setBackground`; senão usa `icon_home_*_bg`. Por isso cada linha leva um `View` filho opaco (`home_list_row`, com `duplicateParentState`) que cobre qualquer fundo aplicado pelo código; os `TextView` originais ficam com 0×0 (o código pode escondê-los ou mostrá-los) e há um rótulo fixo próprio.
+- **`BaseActivity.onFocusChange` chama `bringToFront()` e anima escala 1,2.** Num `LinearLayout`, `bringToFront()` **reordena** os filhos (o Netflix foi parar no fim); por isso as linhas ficam num `RelativeLayout` com `layout_below`, como o original, onde só muda a ordem de desenho. A linha focada cresce 20%.
+- Os glifos vêm das próprias PNGs (pixels brancos viram máscara; o "N" do Netflix saiu de uma captura de tela do aparelho) e ficam em `drawable-nodpi/glyph_*.png`.
+- **Efeito sobre anúncios:** os contêineres de anúncio ficaram 0×0, então não há onde desenhar um anúncio na tela inicial; **o `AdService` continua sendo iniciado** (rede e envio do MAC não foram alterados).
+- Não medi RAM do launcher. Para voltar ao original: `adb install -r apks/launcher/launcher.apk`.
+
+Como o launcher roda com UID de sistema, qualquer código que ele carregue por esse SDK tem esse privilégio; por isso vale tratar como risco. **Decisão do dono (2026-12-01): deixar apenas registrado, sem aplicar.** **Opção, não aplicada:** neutralizar `HomeActivity.z()` e o `AdService` com um patch em smali (retornar logo), ou trocar o launcher por outro (requer cuidado: o menu de projeção depende do Settings, não do launcher).
 
 ## Estado atual e pendências (2026-11-30)
 **Feito:** baseline de pacotes; lote 1 desativado (9 pacotes, reiniciado, menu de projeção abre sem erro); mapeamento das

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout android:layout_width="match_parent" android:layout_height="match_parent"
+  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <RelativeLayout android:id="@id/full_ad" android:visibility="gone" android:layout_width="match_parent" android:layout_height="match_parent" style="@style/focusable" />
+    <include android:id="@id/layout_comm_title" layout="@layout/layout_comm_title" />
+    <RelativeLayout android:id="@id/home_rl" android:layout_width="match_parent" android:layout_height="match_parent">
+        <RelativeLayout android:id="@id/home_eshare_rl" android:layout_marginTop="112px" android:layout_marginStart="137px" android:layout_width="560px" android:layout_height="52px" style="@style/focusable">
+            <View android:background="@drawable/home_list_row" android:duplicateParentState="true" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ImageView android:layout_width="90px" android:layout_height="34px" android:src="@drawable/glyph_netflix" android:scaleType="fitCenter" android:layout_marginStart="18px" android:layout_centerVertical="true" />
+            <TextView android:textSize="26px" android:textColor="#e0e0e0" android:gravity="start|center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/netflix" android:layout_marginStart="126px" android:layout_centerVertical="true" />
+            <com.htc.mywidget.MyGridViewTextView android:id="@id/home_eshare_tv" android:layout_width="0px" android:layout_height="0px" android:text="@string/netflix" style="@style/text_carousel" />
+            <FrameLayout android:id="@id/ad_contain2" android:layout_width="0px" android:layout_height="0px" />
+        </RelativeLayout>
+        <RelativeLayout android:id="@id/home_youtube_rl" android:layout_below="@id/home_eshare_rl" android:layout_marginTop="8px" android:layout_marginStart="137px" android:layout_width="560px" android:layout_height="52px" style="@style/focusable">
+            <View android:background="@drawable/home_list_row" android:duplicateParentState="true" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ImageView android:layout_width="90px" android:layout_height="34px" android:src="@drawable/glyph_youtube" android:scaleType="fitCenter" android:layout_marginStart="18px" android:layout_centerVertical="true" />
+            <TextView android:textSize="26px" android:textColor="#e0e0e0" android:gravity="start|center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/youtube" android:layout_marginStart="126px" android:layout_centerVertical="true" />
+            <com.htc.mywidget.MyGridViewTextView android:id="@id/home_youtube_tv" android:layout_width="0px" android:layout_height="0px" android:text="@string/youtube" style="@style/text_carousel" />
+            <FrameLayout android:id="@id/whale_view" android:layout_width="0px" android:layout_height="0px" />
+        </RelativeLayout>
+        <RelativeLayout android:id="@id/home_appstore_rl" android:layout_below="@id/home_youtube_rl" android:layout_marginTop="8px" android:layout_marginStart="137px" android:layout_width="560px" android:layout_height="52px" style="@style/focusable">
+            <View android:background="@drawable/home_list_row" android:duplicateParentState="true" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ImageView android:layout_width="90px" android:layout_height="34px" android:src="@drawable/glyph_appstore" android:scaleType="fitCenter" android:layout_marginStart="18px" android:layout_centerVertical="true" />
+            <TextView android:textSize="26px" android:textColor="#e0e0e0" android:gravity="start|center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/appStore" android:layout_marginStart="126px" android:layout_centerVertical="true" />
+            <com.htc.mywidget.MyGridViewTextView android:id="@id/home_appstore_tv" android:layout_width="0px" android:layout_height="0px" android:text="@string/appStore" style="@style/text_carousel" />
+            <FrameLayout android:id="@id/ad_contain" android:layout_width="0px" android:layout_height="0px" />
+        </RelativeLayout>
+        <RelativeLayout android:id="@id/home_apps_rl" android:layout_below="@id/home_appstore_rl" android:layout_marginTop="8px" android:layout_marginStart="137px" android:layout_width="560px" android:layout_height="52px" style="@style/focusable">
+            <View android:background="@drawable/home_list_row" android:duplicateParentState="true" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ImageView android:layout_width="90px" android:layout_height="34px" android:src="@drawable/glyph_apps" android:scaleType="fitCenter" android:layout_marginStart="18px" android:layout_centerVertical="true" />
+            <TextView android:textSize="26px" android:textColor="#e0e0e0" android:gravity="start|center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/apps" android:layout_marginStart="126px" android:layout_centerVertical="true" />
+            <com.htc.mywidget.MyGridViewTextView android:id="@id/home_apps_tv" android:layout_width="0px" android:layout_height="0px" android:text="@string/apps" style="@style/text_carousel" />
+        </RelativeLayout>
+        <RelativeLayout android:id="@id/home_settings_rl" android:layout_below="@id/home_apps_rl" android:layout_marginTop="8px" android:layout_marginStart="137px" android:layout_width="560px" android:layout_height="52px" style="@style/focusable">
+            <View android:background="@drawable/home_list_row" android:duplicateParentState="true" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ImageView android:layout_width="90px" android:layout_height="34px" android:src="@drawable/glyph_settings" android:scaleType="fitCenter" android:layout_marginStart="18px" android:layout_centerVertical="true" />
+            <TextView android:textSize="26px" android:textColor="#e0e0e0" android:gravity="start|center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/Settings" android:layout_marginStart="126px" android:layout_centerVertical="true" />
+            <com.htc.mywidget.MyGridViewTextView android:id="@id/home_settings_tv" android:layout_width="0px" android:layout_height="0px" android:text="@string/Settings" style="@style/text_carousel" />
+        </RelativeLayout>
+        <RelativeLayout android:id="@id/home_file_rl" android:layout_below="@id/home_settings_rl" android:layout_marginTop="8px" android:layout_marginStart="137px" android:layout_width="560px" android:layout_height="52px" style="@style/focusable">
+            <View android:background="@drawable/home_list_row" android:duplicateParentState="true" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ImageView android:layout_width="90px" android:layout_height="34px" android:src="@drawable/glyph_file" android:scaleType="fitCenter" android:layout_marginStart="18px" android:layout_centerVertical="true" />
+            <TextView android:textSize="26px" android:textColor="#e0e0e0" android:gravity="start|center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/folder" android:layout_marginStart="126px" android:layout_centerVertical="true" />
+            <com.htc.mywidget.MyGridViewTextView android:id="@id/home_file_tv" android:layout_width="0px" android:layout_height="0px" android:text="@string/folder" style="@style/text_carousel" />
+            <com.youth.banner.Banner android:id="@id/gtv_banner" android:layout_width="0px" android:layout_height="0px" />
+        </RelativeLayout>
+        <RelativeLayout android:id="@id/home_hdmi_rl" android:layout_below="@id/home_file_rl" android:layout_marginTop="8px" android:layout_marginStart="137px" android:layout_width="560px" android:layout_height="52px" style="@style/focusable">
+            <View android:background="@drawable/home_list_row" android:duplicateParentState="true" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ImageView android:layout_width="90px" android:layout_height="34px" android:src="@drawable/glyph_hdmi" android:scaleType="fitCenter" android:layout_marginStart="18px" android:layout_centerVertical="true" />
+            <TextView android:textSize="26px" android:textColor="#e0e0e0" android:gravity="start|center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/hdmi" android:layout_marginStart="126px" android:layout_centerVertical="true" />
+            <com.htc.mywidget.MyGridViewTextView android:id="@id/home_hdmi_tv" android:layout_width="0px" android:layout_height="0px" android:text="@string/hdmi" style="@style/text_carousel" />
+        </RelativeLayout>
+        <RelativeLayout android:id="@id/home_gtv_rl" android:visibility="gone" android:layout_below="@id/home_hdmi_rl" android:layout_marginTop="8px" android:layout_marginStart="137px" android:layout_width="560px" android:layout_height="52px" style="@style/focusable">
+            <View android:background="@drawable/home_list_row" android:duplicateParentState="true" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ImageView android:layout_width="90px" android:layout_height="34px" android:src="@drawable/glyph_gtv" android:scaleType="fitCenter" android:layout_marginStart="18px" android:layout_centerVertical="true" />
+            <TextView android:textSize="26px" android:textColor="#e0e0e0" android:gravity="start|center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="GTV" android:layout_marginStart="126px" android:layout_centerVertical="true" />
+            <com.htc.mywidget.MyGridViewTextView android:id="@id/home_gtv_tv" android:layout_width="0px" android:layout_height="0px" android:text="GTV" style="@style/text_carousel" />
+        </RelativeLayout>
+        <RelativeLayout android:id="@id/home_screen_rl" android:visibility="gone" android:layout_below="@id/home_gtv_rl" android:layout_marginTop="8px" android:layout_marginStart="137px" android:layout_width="560px" android:layout_height="52px" style="@style/focusable">
+            <View android:background="@drawable/home_list_row" android:duplicateParentState="true" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ImageView android:layout_width="90px" android:layout_height="34px" android:src="@drawable/glyph_screen" android:scaleType="fitCenter" android:layout_marginStart="18px" android:layout_centerVertical="true" />
+            <TextView android:textSize="26px" android:textColor="#e0e0e0" android:gravity="start|center_vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Screen Cast" android:layout_marginStart="126px" android:layout_centerVertical="true" />
+            <com.htc.mywidget.MyGridViewTextView android:id="@id/home_screen_tv" android:layout_width="0px" android:layout_height="0px" android:text="Screen Cast" style="@style/text_carousel" />
+        </RelativeLayout>
+        <androidx.recyclerview.widget.RecyclerView android:id="@id/shortcuts_rv" android:layout_width="wrap_content" android:layout_height="@dimen/y_170" android:layout_marginBottom="@dimen/y_30" android:layout_marginStart="@dimen/x_115" android:layout_alignParentBottom="true" app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
+    </RelativeLayout>
+</FrameLayout>
