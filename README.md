@@ -67,7 +67,8 @@ Datas = dia do commit (fuso do autor, UTC-3). Confiança: **[D]** código lido �
 | 2026-11-30 | `8f312bc` | `tvserver`: espelhamento do vídeo via MIPS (`/dev/cpu_comm`), OSD via GE2D; `panel_config.ini` na `Reserve0` | D/V | DP "`tvserver`" |
 | 2026-11-30 | `fba1c3f` | Licenças (MIT scripts, CC BY 4.0 documentação); repositório público | — | `LICENSE*` |
 | 2026-11-30 | `45134a2` | Gravador do `MirrorMode`: Settings → `factorySetPanelValue` → `setLvdsConfig` → `saveConfig` → `panel_config.ini`; README com linha do tempo | D/? | DP "`tvserver`" |
-| 2026-12-01 | este commit | `saveConfig` confirmado (`AwIni::put`); `sprintf` do 1050 = `"%d"` de `(int)(float×1000)`; dica para resolver a PLT do NDK r21; **fundo azul do Settings = `colors.xml` `background=#0000ff`**, APK preto gerado e assinado com a chave pública AOSP (não instalado) | D/V | DP "Lado nativo", "Editar o menu do Settings", "Dica de método" |
+| 2026-12-01 | `2243b89` | `saveConfig` confirmado (`AwIni::put`); `sprintf` do 1050 = `"%d"` de `(int)(float×1000)`; dica para resolver a PLT do NDK r21; **fundo azul do Settings = `colors.xml` `background=#0000ff`**, APK preto gerado e assinado com a chave pública AOSP (não instalado) | D/V | DP "Lado nativo", "Editar o menu do Settings", "Dica de método" |
+| 2026-12-01 | este commit | **Testado no aparelho:** APK com fundo preto instalado e o Projection setting funciona; os 90 PNGs azuis (blocos e controles) recoloridos para cinza neutro (variante A) por `scripts/recolor-settings-icons.py`; APK final gerado (ainda não instalado) | V | DP "Editar o menu do Settings" |
 
 **Para quem contribui:** cada commit que traz um achado novo deve acrescentar uma linha acima (data, commit, resumo, confiança, seção).
 
