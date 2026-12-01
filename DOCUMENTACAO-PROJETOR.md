@@ -488,6 +488,34 @@ Método: só leitura (`dumpsys account|package|webviewupdate|meminfo`, `logcat -
 - **Correção de fundo [?, não feita]:** um overlay de recurso `android` com `config_persistentDataPackageName=com.google.android.gms`, instalado fora do sistema só com a chave da plataforma (que aqui é a chave de teste pública do AOSP, ver `DEBLOAT.md`), com reinício. **Risco alto** (o aparelho pode não subir e a restauração exigiria FEL ou ferramenta de gravação); com o login funcionando, **não recomendado agora**.
 - **O que não ajuda:** Termux (roda como app comum, enxerga menos que o `adb shell`; só serviria para rodar comandos no próprio aparelho). Teclado físico só facilita digitar senha e código.
 
+## `tvserver` e o modo de projeção (Ghidra, 2026-11-30) [D = código lido, V = observado, ? = hipótese]
+Binários puxados com `adb pull` para `nativo/tvserver/` (ignorado pelo git): `/vendor/bin/hw/tvserver` (128 KB, ARM32, HIDL `vendor.aw.homlet.tvsystem.tvserver@1.0::ITvServer`, roda como `root`, classe `early_hal`),
+`libtvpq.so`, `libvideo.so` (`/vendor/lib`), `libhaldisplay.so`, `libhalcpucomm.so`, `libsst.so` (`/system/lib`) e `vendor.aw.homlet.tvsystem.tvserver@1.0.so`. Scripts novos: `scripts/ghidra/DecompileByName.java` (decompila por nome/substring).
+- **O `tvserver` em si é só um invólucro HIDL**; a lógica está nas bibliotecas. Cadeia do modo de projeção [D]:
+  1. `PanelControl::doSetLvdsMirrorMode(int pedido, int* saida)` (`libtvpq.so`) combina o **estado atual** (campo em `this+0x2c`) com o **pedido** e produz um código de espelhamento 0–3 (grava em `*saida`).
+  2. Esse código vai a `THal_Vp_Wce_SetMirrorMode(modo)` (`libhaldisplay.so`, `thal_display_wce.c`), que monta uma mensagem (comando = 1, argumento = modo) e a envia por
+     **`Trid_Util_CPUComm_Call("THal_Vp_Wce_SetMirrorMode", ...)`** (`libhalcpucomm.so`, dispositivo **`/dev/cpu_comm`**) a um **co-processador MIPS** que trata do vídeo. Quem espelha o vídeo é o MIPS, não o Android.
+  3. `PanelControl::doSetLvdsOSDVMirror(bool)` espelha **verticalmente o OSD/UI** pela GPU 2D: abre **`/dev/ge2d`** e faz `ioctl(fd, 0x4640, {0, ligar})` e `{1, ligar}`. O booleano é verdadeiro quando o código de espelhamento é **2 ou 3** (bit vertical).
+- **Tabela de estado do `doSetLvdsMirrorMode`** [D, transcrita do decompilado; coluna = estado atual, linha = pedido → saída]:
+
+  | estado \ pedido | 0 | 1 | 2 | 3 |
+  |---|---|---|---|---|
+  | 0 | 0 | 1 | 3 | 2 |
+  | 1 | 1 | 0 | 2 | 3 |
+  | 2 | 2 | 3 | 1 | 0 |
+  | 3 | 3 | 2 | 0 | 1 |
+
+  Pedido 0 = "sem mudança"; é um grupo de ordem 4 (cada pedido é uma transformação, não um valor absoluto). **Interpretação [?]:** bit 0 = espelho horizontal, bit 1 = espelho vertical; os pedidos 2 e 3 têm os rótulos
+  trocados em relação ao código de saída. Ainda **não** liguei isto aos `persist.sys.panelvalue` 0–3 de forma conclusiva.
+- **`/Reserve0/panel_config.ini` [V]** (partição `Reserve0`, FAT16 montada em `/Reserve0`, **`rw`, `fmask=0000 dmask=0000`, ou seja, legível e gravável por qualquer app**; o caminho aparece em `libtvpq`): é a configuração do painel:
+  `ProjectID=52`, painel **1280×720** (a UI usa 1920×1080), `PanelDualPort=0`, `ColorDepth=8`, `PanelDCLK=62000000`, `PWM canal 5, 40 kHz, padrão 50`, e a chave **`MirrorMode`** (`0` padrão, `1` horizontal, `2` vertical, `3` ambos),
+  que `PanelControl::getiniPanelMirrorMode` lê ("iniMirrorMode = %d"). `panel_config111.ini` na mesma pasta é uma cópia de fábrica de outro projeto (`ProjectID=48`, 1920×1080, `MirrorMode=2`, dual port).
+  **O arquivo é reescrito pelo sistema:** na cópia do **backup** (mtime 18:31, relógio do aparelho) `MirrorMode=3`; **ao vivo** após o reinício (mtime 19:18, hora do boot) `MirrorMode=0`, com `persist.sys.panelvalue=0`. Eu não sei quem o grava (provavelmente o `tvserver`, ao aplicar o modo) nem por que o valor mudou entre 18:31 e 19:18.
+  Também há `.mipsmemblock.ini` (mapa de memória do MIPS: `database.TSE`, `pq_custom.TSE`, `projecttable.TSE`, `ProjectID_0x0034.TSE`, `display.bin`, `dispxml.xml`), ou seja, **os dados de PQ/projeto do MIPS vivem na `Reserve0` e no `/data/vendor/tvconfig/`** (este negado ao `shell`).
+- **Risco e segurança [V/D]:** como `Reserve0` é gravável por todos, um app pode alterar `panel_config.ini` (temporização, espelhamento, PWM). Valores errados de timing ou clock do painel podem deixar a tela sem imagem; **não testei escrita**. A cópia original está no backup (`backup/20261130/Reserve0.img`).
+- **Para o custom:** o espelhamento do vídeo exige falar com o MIPS por `/dev/cpu_comm` (RPC `THal_Vp_Wce_SetMirrorMode`) e o do OSD usa `/dev/ge2d`; sem o firmware MIPS e o `libhalcpucomm`, um Android novo **não** reproduz os modos de projeção apenas com propriedades.
+- **Não lido:** quem grava o `MirrorMode` no `.ini`, a relação exata entre `panelvalue` e a tabela acima, o formato da mensagem do `CPUComm_Call` além de (comando=1, modo) e o conteúdo dos `.TSE` (não estão na `Reserve0` FAT; estão em outra parte).
+
 ## Estado atual e pendências (2026-11-30)
 **Feito:** baseline de pacotes; lote 1 desativado (9 pacotes, reiniciado, menu de projeção abre sem erro); mapeamento das
 props; decompilação do `services.jar` e do Settings; observação dinâmica e **guiada** de zoom, modo de projeção e
@@ -498,7 +526,7 @@ Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Remetente do 1050 confirmado (Settings, `util/h.java`). Falta: o formato do `sprintf`, o `float` de `ratio_tra_point`.
 2. ~~Observação guiada~~ **feita** (seção acima). Sobra a inclinação lateral e o corpo de `PrjScreen.set_angle_offset` no
    `framework.jar`.
-3. Analisar o daemon `tvserver` (HIDL `ITvServer`, `thal_display_wce.c`) para o modo de projeção.
+3. `tvserver` analisado (ver seção própria). Falta: quem grava `MirrorMode` em `panel_config.ini`, ligar `panelvalue` à tabela de estados e o formato da mensagem para o MIPS.
 4. Ler `decompilado/HotackSettings` (telas Projection*/Correct*).
 5. Sinal do controle remoto (ver "Pendência futura"), para controle pelo celular.
 6. Lote 2 de apps (decisão do Carlos: streaming, atualizadores/OTA). **Nada do lote 2 foi aplicado.**
