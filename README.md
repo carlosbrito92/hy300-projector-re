@@ -66,12 +66,13 @@ Datas = dia do commit (fuso do autor, UTC-3). Confiança: **[D]** código lido �
 | 2026-11-30 | `decacbd` | Loop de login do Google: GMS cai no FRP porque `config_persistentDataPackageName` está vazio | D/V/? | DP "Diagnóstico: login do Google" |
 | 2026-11-30 | `8f312bc` | `tvserver`: espelhamento do vídeo via MIPS (`/dev/cpu_comm`), OSD via GE2D; `panel_config.ini` na `Reserve0` | D/V | DP "`tvserver`" |
 | 2026-11-30 | `fba1c3f` | Licenças (MIT scripts, CC BY 4.0 documentação); repositório público | — | `LICENSE*` |
-| 2026-11-30 | este commit | Gravador do `MirrorMode`: Settings → `factorySetPanelValue` → `setLvdsConfig` → `saveConfig` → `panel_config.ini`; README com linha do tempo | D/? | DP "`tvserver`" |
+| 2026-11-30 | `45134a2` | Gravador do `MirrorMode`: Settings → `factorySetPanelValue` → `setLvdsConfig` → `saveConfig` → `panel_config.ini`; README com linha do tempo | D/? | DP "`tvserver`" |
+| 2026-12-01 | este commit | `saveConfig` confirmado (`AwIni::put`); `sprintf` do 1050 = `"%d"` de `(int)(float×1000)`; dica para resolver a PLT do NDK r21; **fundo azul do Settings = `colors.xml` `background=#0000ff`**, APK preto gerado e assinado com a chave pública AOSP (não instalado) | D/V | DP "Lado nativo", "Editar o menu do Settings", "Dica de método" |
 
 **Para quem contribui:** cada commit que traz um achado novo deve acrescentar uma linha acima (data, commit, resumo, confiança, seção).
 
 ## Estado
-Keystone, zoom e modos de projeção diagnosticados até o código nativo (SurfaceFlinger, `libkeystone.so`, `libPxScale.so`, `tvserver`); backup do eMMC feito. Em aberto: o corpo de `saveConfig`, por que o `MirrorMode` muda entre sessões, o `sprintf` das props, inclinação física e o sinal do controle remoto. Lista completa na seção "Estado atual e pendências" do documento.
+Keystone, zoom e modos de projeção diagnosticados até o código nativo (SurfaceFlinger, `libkeystone.so`, `libPxScale.so`, `tvserver`); backup do eMMC feito. Em aberto: por que o `MirrorMode` muda entre sessões, o `float` de `ratio_tra_point`, inclinação física e o sinal do controle remoto. Lista completa na seção "Estado atual e pendências" do documento.
 
 ## Outras referências
 `shift/sun50iw12p1-research` (porte de Linux mainline para o H713): complementar, mas os docs de FEL/backup são não verificados e se contradizem; avaliação detalhada em `DOCUMENTACAO-PROJETOR.md`, seção "Avaliação de outro repositório".

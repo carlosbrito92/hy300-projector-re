@@ -296,7 +296,8 @@ stripped) e **`/system/lib/libkeystone.so` (18 KB)**. `libsurfaceflinger.so` tem
   aparelho (Settings, services.jar) grava essa prop [S: busca no decompilado sem ocorrências]; `getprop` no aparelho não a mostra (nunca setada).
   O significado do nome "vaf" não é conhecido. Não confunda com `persist.sys.vafocus`/`hotack.vaf.runEnable`
   (autofoco, outra coisa).
-- **Ainda não lido:** o formato exato do `sprintf` no SF (se grava o `float×1000` como inteiro; as props observadas sugerem que sim), o papel exato do `float` em `ratio_tra_point`.
+- **Formato do `sprintf` do 1050 [D, desmontagem Thumb]:** cada prop é `__sprintf_chk(buf, 0, 92, "%d", (int)(float × 1000.0))` e depois `property_set`: o float é multiplicado por **1000,0** e convertido a **inteiro com truncamento** (`vcvt.s32.f32`), grava-se `"%d"`. Logo `persist.display.keystone_*` guarda milésimos inteiros; valores como 0,2195 viram `219`. O Settings manda `inteiro×0,001` e o SF devolve `×1000` (ida e volta com truncamento, daí o `219` do log em vez de `220`).
+- **Ainda não lido:** o papel exato do `float` em `ratio_tra_point`.
 
 Implicação para o custom: a deformação é **código de GPU num `libkeystone.so` do vendor linkado ao SurfaceFlinger**. Replicar
 = obter/reescrever essa lib (a matemática de homografia é pequena e padrão) e religar no `RenderEngine` do SurfaceFlinger do
@@ -517,13 +518,37 @@ Binários puxados com `adb pull` para `nativo/tvserver/` (ignorado pelo git): `/
      (`PANEL_CONFIG_MIRROR = 3`; a leitura inicial da tela usa `factoryGetPanelValue`). `FactoryResetActivity` chama o mesmo com `0` quando `projection.position == 0`.
   2. **`tvserver`** (root) → `PanelControl::setLvdsConfig(tipo=3, valor=i, salvar=true)` (`libtvpq.so`): no `case 3` chama `doSetLvdsMirrorMode(i, &saida)` (tabela de estados acima), troca o texto da chave e, com `salvar`, chama
      **`PanelControl::saveConfig("PanelSetting", "MirrorMode", saida)`**, ou seja, grava o código de espelhamento **resultante** (não o `panelvalue`) em `[PanelSetting] MirrorMode`.
-  3. `saveConfig` usa o leitor/gravador INI da Allwinner (`AwIni::put`, presente em `libtvpq`) sobre o caminho de `getPanelConfigPath()` = **`/Reserve0/panel_config.ini`** [?: a função `saveConfig` não decompilou, por estar em modo Thumb; a conclusão vem dos nomes, do literal do caminho e do `case 3`].
+  3. **`saveConfig` [D, desmontagem Thumb com a PLT resolvida]** (`libtvpq.so`, 0x1995c, 216 bytes): chama `access(...)` (testa se o arquivo existe), cria um `AwIni`, copia as strings e faz **`AwIni::put(secção, chave, long valor)`**, com log; o caminho vem de `getPanelConfigPath()` = **`/Reserve0/panel_config.ini`**. O decompilador do Ghidra falhou nessa função; a leitura saiu da desmontagem.
   4. Os outros tipos de `PanelConfigType` (0 profundidade de cor, 1 mapeamento LVDS, 2 odd/even, 4–6 correntes, 7–9 espalhamento EMC, 10 modo de timing, 16 freq. PWM) passam pelo mesmo `setLvdsConfig` e, se `salvar`, também são gravados no `.ini`: **o `tvserver` pode alterar timing e correntes do painel via HIDL**.
   - **`libmips.so` só LÊ o `.ini`** (`PanelConfigParser::parsePanelSetting` com `iniparser_getint`; escreve o resultado em `/Reserve0/.dispxml.xml` e no sysfs `/sys/class/mips/mipsloader_panelparam` / `/dev/mipsloader`), portanto **não** é o gravador.
   - **Ainda aberto [?]:** por que o `.ini` foi de `MirrorMode=3` (18:31) para `0` (19:18, hora do boot). Hipóteses não testadas: (a) a "entrada" `this+0x2c` da tabela é o valor do `.ini` no boot e o estado salvo muda a cada pedido (então escolher o mesmo modo duas vezes poderia alternar o resultado; **teste simples**: escolher o mesmo modo duas vezes e ver se a imagem muda); (b) algum caminho do boot regrava 0. Não confirmei nenhuma.
 - **Risco e segurança [V/D]:** como `Reserve0` é gravável por todos, um app pode alterar `panel_config.ini` (temporização, espelhamento, PWM). Valores errados de timing ou clock do painel podem deixar a tela sem imagem; **não testei escrita**. A cópia original está no backup (`backup/20261130/Reserve0.img`).
 - **Para o custom:** o espelhamento do vídeo exige falar com o MIPS por `/dev/cpu_comm` (RPC `THal_Vp_Wce_SetMirrorMode`) e o do OSD usa `/dev/ge2d`; sem o firmware MIPS e o `libhalcpucomm`, um Android novo **não** reproduz os modos de projeção apenas com propriedades.
 - **Não lido:** quem grava o `MirrorMode` no `.ini`, a relação exata entre `panelvalue` e a tabela acima, o formato da mensagem do `CPUComm_Call` além de (comando=1, modo) e o conteúdo dos `.TSE` (não estão na `Reserve0` FAT; estão em outra parte).
+
+## Editar o menu do Settings: o que é editável e como construir (2026-12-01) [V = feito localmente, ? = não instalado no aparelho]
+**Resultado:** o fundo azul do app de Configurações é **um único parâmetro**. O tema padrão do app (`MyTheme_blue`, `android:theme` do `<application>` no manifesto) define
+`android:windowBackground = @color/background`, e **`res/values/colors.xml` define `<color name="background">#0000ff</color>`** (azul puro; não há outra definição em `values-*`). Trocar por `#000000` deixa o fundo preto.
+- **O que não muda com esse parâmetro:** os blocos do menu (zoom, projeção, trapézio...) são **PNGs** (`icon_mode_zoom`, `icon_mode_zoom_focus`, `icon_projection_default`...), escolhidos por seletores `drawable/*_bg.xml`; se tiverem azul embutido, é preciso editar as imagens. Diálogos usam temas transparentes (`MyDialogStyleBottom`).
+  Cores relacionadas: `blue_bar #34b6ff`, `bright_bar #0c84ff`, `second_bg_color #07283d`, `blue_tv_focus #267ffa`. Dimensões por resolução em `values-*x*/`.
+- **Por que dá para fazer [V]:** `com.htc.htcsettings` (v1.5.6, `/product/app/HotackSettingsT08_QZ`) usa `sharedUserId=android.uid.system` e é assinado com a chave pública **`platform` do AOSP** (SHA-1 `27:19:6E:38:6B:87:5E:76:AD:F7:00:E7:EA:84:E4:C6:EE:E3:3D:FA`, serial `b3998086d056cffa`); o certificado baixado do AOSP (`build/target/product/security/platform.x509.pem`) tem o **mesmo SHA-1** do APK instalado. Logo um APK reassinado com essa chave é aceito como atualização do app de sistema.
+- **Ferramentas (instaladas localmente em `tools/apk/`, fora do git; hashes conferidos):** `apktool 3.0.3` (Maven Central, `org.apktool:apktool-cli`), Android SDK Build-Tools `r34` (`zipalign`, `apksigner`, `aapt2`; SHA-1 do zip conferido com o `repository2-3.xml` do Google), `java 25`, e `platform.pk8`/`platform.x509.pem` do AOSP.
+- **Receita (somente local, nada é instalado):**
+  ```bash
+  java -jar tools/apk/apktool-cli-3.0.3.jar d apks/HotackSettingsT08_QZ.apk -o tools/apk/hs-decoded
+  cp -r tools/apk/hs-decoded tools/apk/hs-black
+  sed -i 's|<color name="background">#0000ff</color>|<color name="background">#000000</color>|' tools/apk/hs-black/res/values/colors.xml
+  java -jar tools/apk/apktool-cli-3.0.3.jar b tools/apk/hs-black -o out-unsigned.apk
+  tools/apk/android-14/zipalign -f -p 4 out-unsigned.apk out-aligned.apk
+  tools/apk/android-14/apksigner sign --key tools/apk/keys/platform.pk8 --cert tools/apk/keys/platform.x509.pem --out HotackSettings-black.apk out-aligned.apk
+  tools/apk/android-14/apksigner verify --print-certs HotackSettings-black.apk   # SHA-1 deve ser 27196e38...
+  ```
+  Gerado: `tools/apk/HotackSettings-black.apk` (4,0 MB, mesma versão `1.5.6`, mesmo certificado). **Ainda não foi instalado nem testado no aparelho.**
+- **Instalar e desfazer [?]:** `adb install -r HotackSettings-black.apk` (atualiza o app de sistema por cima, em `/data/app`); **desfazer:** `adb uninstall com.htc.htcsettings` remove só a atualização e volta ao app de fábrica (`/product`). O `Settings` é a UI de keystone/zoom/projeção: se travar, o ajuste do projetor fica indisponível até reverter (por ADB). O backup do eMMC (`backup/`) existe, mas não deve ser necessário.
+- **Aviso de segurança:** a mesma chave pública permite a qualquer pessoa assinar um app com UID de sistema que este firmware aceite como atualização do Settings ou instale com `sharedUserId` de sistema. Por isso o `adb` aberto e a instalação de APKs de origem desconhecida merecem cuidado.
+
+## Dica de método: resolver a PLT em bibliotecas ARM do NDK r21 [V]
+Em `libtvpq.so`, `libsurfaceflinger.so` etc. (linkadas com lld), as chamadas `blx 0x...` vão para a `.plt`, e o `objdump` sem símbolos não dá nome. A PLT tem **cabeçalho de 32 bytes e entradas de 16 bytes** (12 de código + 4 de preenchimento `d4d4d4d4`); o nome da entrada *i* é o *i*-ésimo `JUMP_SLOT` de `readelf -rW` (seção `.rel.plt`): `nome = jump_slots[(alvo - plt - 32) // 16]`. Com cabeçalho de 20 e entradas de 12 (valores do binutils clássico) os nomes saem errados (ex.: `readdir` dentro de uma função de config). Para ler strings por `ldr rX,[pc,#n]` + `add rX,pc`, somar `pc = endereço_da_instrução_add + 4` e converter vaddr→offset pelos `PT_LOAD`.
 
 ## Estado atual e pendências (2026-11-30)
 **Feito:** baseline de pacotes; lote 1 desativado (9 pacotes, reiniciado, menu de projeção abre sem erro); mapeamento das
@@ -532,10 +557,10 @@ keystone (auto, calibração de ângulo e editor manual); análise de símbolos 
 Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 
 **Pendente, em ordem sugerida:**
-1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Remetente do 1050 confirmado (Settings, `util/h.java`). Falta: o formato do `sprintf`, o `float` de `ratio_tra_point`.
+1. Disassembler (`rizin`, `arm-linux-gnu-objdump`) e Ghidra 12.2 instalados (ver "Como reproduzir"). `libkeystone.so` lido em linhas gerais, construtores do SurfaceFlinger e o `case` 1050 do `onTransact` decompilados. Remetente do 1050 confirmado (Settings, `util/h.java`). Falta: o `float` de `ratio_tra_point`.
 2. ~~Observação guiada~~ **feita** (seção acima). Sobra a inclinação lateral e o corpo de `PrjScreen.set_angle_offset` no
    `framework.jar`.
-3. `tvserver` analisado (ver seção própria); gravador do `MirrorMode` identificado (Settings → `factorySetPanelValue` → `setLvdsConfig` → `saveConfig`). Falta: o corpo de `saveConfig`, por que o `.ini` mudou de 3 para 0 e o formato da mensagem para o MIPS.
+3. `tvserver` analisado (ver seção própria); gravador do `MirrorMode` identificado (Settings → `factorySetPanelValue` → `setLvdsConfig` → `saveConfig`). Falta: por que o `.ini` mudou de 3 para 0 e o formato da mensagem para o MIPS.
 4. Ler `decompilado/HotackSettings` (telas Projection*/Correct*).
 5. Sinal do controle remoto (ver "Pendência futura"), para controle pelo celular.
 6. Lote 2 de apps (decisão do Carlos: streaming, atualizadores/OTA). **Nada do lote 2 foi aplicado.**
