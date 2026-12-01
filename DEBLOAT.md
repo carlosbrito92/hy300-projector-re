@@ -98,6 +98,9 @@ teclado 9, `storeos` 6, `closedialog` 6, `huawei.connection` 6, `mphotool.airpla
   5. **Espelhamento (`toofifi`, `huawei.connection`, `mphotool.airplay`):** só mexer se você não usa espelhar a tela do celular; teste depois. Eles vêm antes do Miracast/AirPlay nativos, que ficam.
 - Desativar em lotes pequenos e testar entre eles (`pm disable-user` é reversível com `pm enable`; agora há backup do eMMC em `backup/`).
 
+## Google/Play Store em loop de login
+O login pode ficar em loop neste firmware: o GMS cai ao atualizar a proteção contra reset de fábrica porque a ROM não define `config_persistentDataPackageName`, e o WebView (83) só pode ser o `com.android.webview` da ROM. Diagnóstico e o que funcionou em `DOCUMENTACAO-PROJETOR.md`, seção "Diagnóstico: login do Google / Play Store em loop". Dica prática: libere RAM (feche outros apps) antes de logar e prefira um método de 2FA que não dependa de aprovar no celular.
+
 ## Cuidados
 - Recuperação por flash exige o botão sob a HDMI + cabo USB-A↔USB-A + ferramenta Allwinner **e o firmware original do seu
   modelo**. Baixe e guarde antes de arriscar qualquer coisa. Não grave firmware de outro modelo sem conferir SoC e placa.
