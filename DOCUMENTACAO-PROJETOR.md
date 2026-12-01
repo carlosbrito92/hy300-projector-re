@@ -425,6 +425,20 @@ gravações estão marcadas.
      constante (menos a base 0x10000), mapeando virtual → arquivo pelos `PT_LOAD`.
 - REA (`morluto/rea`, npm `rea-agents`) é só um orquestrador MCP: usa Ghidra/IDA/Hopper como motor. Não foi instalado.
 
+## Backup do firmware pelo ADB, sem root nem FEL (2026-11-30) [V]
+- **Achado:** neste firmware (`ro.debuggable=0`, `ro.secure=1`) o usuário `shell` **lê o disco inteiro**: `/dev/block/mmcblk0` tem modo `666`
+  (`u:r:shell:s0` consegue ler; label `root_block_device`). Os nós das partições (`by-name/*`, `mapper/*`) são `root` 0600 e **não** são legíveis.
+  Qualquer app com acesso equivalente ao disco poderia ler o eMMC e, por ser modo 666, possivelmente escrevê-lo; **não testei escrita**. É um achado de segurança do firmware.
+- **Layout (GPT, 25 partições, A/B, slot ativo `_b`, `system`/`vendor`/`product` dentro de `super`):** `bootloader_a/b`, `env_a/b`, `boot_a/b`,
+  `vendor_boot_a/b`, `super` (2 GiB), `misc`, `vbmeta*`, `frp`, `empty`, `metadata`, `private`, `dtbo_a/b`, `media_data`, `Reserve0`, `UDISK` (userdata).
+  A área antes da 1ª partição (setores 0–73727, 36 MiB) contém **`boot0` (`eGON.BT0`) e o U-Boot**, e também é legível por esse caminho (antes eu supunha que só sairia por FEL).
+- **Feito:** `scripts/backup-emmc.sh <ip:5555> <pasta>` lê o GPT e grava `head.img` + 23 partições (≈2,4 GiB), **sem `UDISK` e sem `media_data`** (dados pessoais),
+  conferindo SHA-256 aparelho × PC; `SHA256SUMS` com 24 hashes (reconferido com `sha256sum -c`: 24 OK). Sanidade: `eGON.BT0` em 0x2000 de `head.img`,
+  `boot_b` começa com `ANDROID!`, `super` com a magia LP `0x616c4467`. Pasta `backup/` fora do git.
+- **Armadilhas:** o `adb` dentro de `while read` consome o `stdin` do laço (usar `</dev/null`); `adb exec-out` de partições grandes **travou** a ~1 GiB
+  (por isso blocos de 64 MiB com `timeout` e repetição); `sha256sum -c` em locale pt imprime "SUCESSO", use `LC_ALL=C`.
+- **Limites:** é um backup do **conteúdo**, não um `update.img` de PhoenixSuit; restaurar exige FEL/ferramenta de gravação. O GPT de backup (final do disco) e `UDISK` ficaram de fora.
+
 ## Estado atual e pendências (2026-11-30)
 **Feito:** baseline de pacotes; lote 1 desativado (9 pacotes, reiniciado, menu de projeção abre sem erro); mapeamento das
 props; decompilação do `services.jar` e do Settings; observação dinâmica e **guiada** de zoom, modo de projeção e
@@ -439,7 +453,7 @@ Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 4. Ler `decompilado/HotackSettings` (telas Projection*/Correct*).
 5. Sinal do controle remoto (ver "Pendência futura"), para controle pelo celular.
 6. Lote 2 de apps (decisão do Carlos: streaming, atualizadores/OTA). **Nada do lote 2 foi aplicado.**
-7. Antes de qualquer flash/ROM: guardar o firmware original do modelo (HY300/`sun50iw12p1`, build `UI_Veng.projector.20241211.154238`).
+7. Antes de qualquer flash/ROM: **backup do eMMC feito** (ver seção "Backup do firmware pelo ADB"; imagens em `backup/20261130/`, fora do git). Falta guardar uma cópia fora deste PC.
 
 **Desfazer o lote 1:** `adb shell pm enable <pacote>` (lista em `pacotes-baseline.txt`/seção 4.1 do handover).
 
