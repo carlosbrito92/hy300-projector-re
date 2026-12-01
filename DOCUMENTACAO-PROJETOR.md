@@ -439,6 +439,35 @@ gravações estão marcadas.
   (por isso blocos de 64 MiB com `timeout` e repetição); `sha256sum -c` em locale pt imprime "SUCESSO", use `LC_ALL=C`.
 - **Limites:** é um backup do **conteúdo**, não um `update.img` de PhoenixSuit; restaurar exige FEL/ferramenta de gravação. O GPT de backup (final do disco) e `UDISK` ficaram de fora.
 
+## Avaliação de outro repositório: `shift/sun50iw12p1-research` (lido em 2026-11-30) [S]
+Repo público ("sun50iw12p1-research", 127 commits, 44 estrelas, 7 forks, 5 issues abertas; README: "Phase VIII Completed (October 2025)"; sem arquivo de licença visível).
+**Como foi lido:** só as páginas e os `.md` pelo texto (índice de `docs/`, `USING_H713_FEL_MODE.md`, `FEL_BACKUP_IMPLEMENTATION_SUMMARY.md`,
+`docs/PHOENIXSUIT_FEL_PROTOCOL_ANALYSIS.md`, `docs/HARDWARE_CALIBRATION_DATA_EXTRACTION_ANALYSIS.md`, `full_dump/`). **Nada foi baixado, compilado nem executado**, e não
+li os cerca de 90 outros documentos. O resumo abaixo é a leitura de um agente auxiliar sobre esses textos, **não verificado em hardware por mim**. Quem usar este repo como
+referência deve conferir por conta própria.
+- **Objetivo do repo:** portar **Linux mainline** para o H713 (device tree, U-Boot, módulos, WiFi AIC8800, GPU Mali, NixOS/Kodi) no HY300. É complementar a este projeto, que estuda o **Android de fábrica**
+  (SurfaceFlinger, `libkeystone.so`, Settings, `services.jar`). Nos nomes de arquivo **não** aparecem SurfaceFlinger, `libkeystone`, `tvserver` nem `persist.*`.
+- **FEL (modo de recuperação da ROM de boot):** o aparelho em FEL enumera como USB `1f3a:efe8` (`lsusb | grep 1f3a:efe8`), e esta é a **única coisa que o próprio repo marca como verificada**.
+  - **Como entrar:** o doc diz só "segure o botão FEL (se houver)", sem indicar onde fica nem a sequência; conselhos genéricos (porta USB 2.0, sem hub, trocar o cabo).
+    Pelo nosso `DEBLOAT.md`, a recuperação por flash usa o botão sob a HDMI + cabo USB-A↔USB-A [relato, não testado aqui].
+  - **Ferramenta:** um `sunxi-tools` **modificado** para H713 (`sunxi-fel-h713-fixed`, `sunxi-tools-h713-support.patch`). O doc afirma que o `sunxi-fel` original falha, mas **não** demonstra que o modificado funcione.
+  - **Comandos citados:** `sunxi-fel-h713 version|sid`, `spl u-boot-sunxi-with-spl.bin`, `read 0x20000 0x100 sram-test.bin`, `read 0x40000000 0x100000 dram-test.bin` e
+    `read 0x0 0x1000000 emmc-backup-16M.bin` (leitura de eMMC por FEL). As fases de leitura de memória, upload de U-Boot e backup estão marcadas como **"Untested"** no próprio doc.
+  - **Contradição no próprio repo:** a seção de 11/10/2025 do `FEL_BACKUP_IMPLEMENTATION_SUMMARY.md` diz que o FEL fica **inacessível** (o aparelho trava cerca de 300 ms depois de qualquer abertura via libusb, mesmo
+    com o `sunxi-fel` original e com `lsusb -v`) e que o eMMC **não** é alcançável por FEL. Isso contradiz o comando `read 0x0 ... emmc-backup-16M.bin` e as afirmações anteriores de que os scripts
+    (`tools/hy300-fel-backup.sh`, `hy300-fel-quick.sh`) foram testados e de que o FEL é "somente leitura / não brica". **Trate essas garantias como não comprovadas.**
+  - **Inconsistências:** SRAM em `0x20000` num doc e SRAM A2 em `0x104000` em outro; nenhum procedimento de inicialização de DRAM (leituras em `0x40000000` aparecem só como "se acessível").
+  - **`full_dump/` não contém dump nenhum:** só `soc_info.txt` (319 bytes), que é o log de uma execução que falhou (`./sunxi-fel-h713: No such file or directory`, 3 tentativas). Os "boot0.bin de 32768 bytes",
+    "região de U-Boot de 1 MB" e arquivo de checksums que o resumo cita **não existem** na pasta lida.
+- **`HARDWARE_CALIBRATION_DATA_EXTRACTION_ANALYSIS.md`:** é um **plano**, com todas as caixas de sucesso por marcar. Não cita partição, arquivo, propriedade nem o acelerômetro. Só menciona `database.TSE`
+  (banco de calibração do firmware do co-processador MIPS) e lista como "a extrair" matrizes de keystone, tabelas de passo de motor e calibração de temperatura, procurando em `super.img.extracted`.
+  **Nada ali substitui o que levantamos aqui** (propriedades `persist.*`, `angle_set` no sensor STK8BA53, transação 1050).
+- **`PHOENIXSUIT_FEL_PROTOCOL_ANALYSIS.md`:** hipótese; a própria confiança declarada é de 30% (casamento com `0x1860`) e 60% (abordagem FES). A tabela de comparação ("dispara em transferências grandes") é especulação.
+- **Datas:** os docs de FEL são de outubro de 2025, cerca de um ano antes desta leitura.
+- **Rota Android que o repo cita (`dd if=/dev/block/mmcblk0 ...`):** é a mesma que usamos com sucesso (seção "Backup do firmware pelo ADB"), e nós a completamos (GPT, hash aparelho×PC, `boot0`/U-Boot da área antes da 1ª partição).
+- **Conclusão prática:** para **backup**, o caminho por ADB já cobre o conteúdo do eMMC (menos `UDISK` e `media_data`) e **não** exige FEL. FEL só entraria para **restaurar um brick** ou ler algo que o Android esconde, e
+  a evidência pública para o H713 é fraca e contraditória (o próprio autor relata travamento). **Não execute binários desse repo sem revisar o código**, e não conte com ele como garantia de recuperação.
+
 ## Estado atual e pendências (2026-11-30)
 **Feito:** baseline de pacotes; lote 1 desativado (9 pacotes, reiniciado, menu de projeção abre sem erro); mapeamento das
 props; decompilação do `services.jar` e do Settings; observação dinâmica e **guiada** de zoom, modo de projeção e

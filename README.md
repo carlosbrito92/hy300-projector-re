@@ -49,6 +49,9 @@ Diagnóstico estático e dinâmico do keystone/zoom/projeção feito; falta ler 
 `libkeystone.so`), foco e inclinação física, e o sinal do controle remoto. Lista completa na seção
 "Estado atual e pendências" do documento.
 
+## Outras referências
+`shift/sun50iw12p1-research` (porte de Linux mainline para o H713): complementar, mas os docs de FEL/backup são não verificados e se contradizem; avaliação detalhada em `DOCUMENTACAO-PROJETOR.md`, seção "Avaliação de outro repositório".
+
 ## Aviso
 Desativar pacotes (`pm disable-user`) é reversível (`pm enable`), mas qualquer flash de firmware pode brickar o aparelho.
 Guarde o firmware original antes. Sem garantias.
