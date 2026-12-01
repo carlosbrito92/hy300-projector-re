@@ -43,7 +43,8 @@ Menu de projeção continuou abrindo sem erro após reiniciar. Foco/keystone em 
 - O keystone/foco **não** dependem de nenhum app de terceiros: a lógica está em `services.jar` e no SurfaceFlinger
   (ver `DOCUMENTACAO-PROJETOR.md`). Desativar apps não os afeta.
 
-## Lote 2 — decisão sua (impacto funcional; **não aplicado**)
+## Lote 2 — decisão sua (impacto funcional; **aplicado só em parte**, ver "Memória e decisão do lote 2")
+**Aplicado em 2026-11-30 [V]:** `cm.aptoidetv.pt` e `com.htc.htcotaupdate` (`pm disable-user --user 0`; ambos confirmados em `pm list packages -d`; YouTube seguiu aberto). **Teste pendente:** reiniciar e abrir Settings > Projection setting. O restante da lista abaixo **não foi aplicado**.
 - **Atualizadores / OTA:** `com.htc.htcotaupdate`, `com.softwinner.update`. `com.softwinner.settingsassist` só tem as telas de
   OTA/recovery [D]. Desativar impede updates (houve relato de update que quebrou as Configurações) mas também correções.
 - **Lojas:** `cm.aptoidetv.pt` (Aptoide 5.1.2, `targetSdk=27`, loja de terceiros: recomendo remover), `com.htc.storeos`
@@ -81,9 +82,21 @@ Não estava no `pacotes-baseline.txt`; aparece em `/data/app` (`firstInstallTime
   registrado, apesar de o aparelho se declarar TV (`android.software.leanback`). Os outros apps de streaming são builds de TV.
 - Base antiga: Google Play Services 21.48, patch de segurança 2022-02-05, YouTube TV 2.12.08.
 
-## Memória
-RAM total ~960 MB; livre logo após o boot oscila bastante (de ~360 MB a ~45 MB). Desativar serviços em segundo plano só mostra
-ganho após reiniciar os apps/aparelho. [V]
+## Memória e decisão do lote 2 (medido em 2026-11-30, **uma amostra**, com o YouTube TV aberto e mais nada) [V]
+`MemTotal` 960 MB; `MemAvailable` ~376 MB (livre 168 MB + cache); swap em uso ~243 MB (zram, 29 MB físicos). Maiores consumidores (PSS):
+`youtube.tv` **243 MB**, `system` 67, `systemui` 62, launcher 57, `gms.persistent` 37, `surfaceflinger` 33, `tv.settings` 29, **`toofifi` 16**, bluetooth 14,
+teclado 9, `storeos` 6, `closedialog` 6, `huawei.connection` 6, `mphotool.airplay` 5. Só vale para esse cenário; com outros apps os números mudam.
+- **Conclusão: o lote 2 quase não rende RAM.** Dos pacotes listados lá, só `com.htc.storeos` (~6 MB) e `com.htc.closedialog` (~6 MB) estão em memória; o resto
+  (`htcotaupdate`, `softwinner.update`, `settingsassist`, `awlivetv`, Aptoide, Netflix, Disney+, Prime, HBO, WBD, Pluto, Office, Kodi, Nova, `bips`, `printspooler`, calculadora, música) está **parado**: desativar
+  não libera memória. O que pesa de verdade é o app em uso (YouTube) e o sistema.
+- **O custo real do conjunto de espelhamento** (`toofifi` + `huawei.connection` + `mphotool.airplay`) é ~26 MB em repouso, mais a questão de segurança acima.
+- **Decisão recomendada (não aplicada ainda):**
+  1. **Desativar (privacidade/segurança, sem custo funcional conhecido) [aplicado: Aptoide]:** `cm.aptoidetv.pt` (loja de terceiros). Opcional, só se você não usa: `com.htc.storeos` (loja do fabricante; ~6 MB).
+  2. **OTA, decisão sua [aplicado: só `htcotaupdate`]:** `com.htc.htcotaupdate` e `com.softwinner.update` só deveriam ser desativados agora que há backup e para impedir sobrescrita não pedida; custo: sem correções do fabricante. O firmware já é de patch 2022-02-05.
+  3. **Manter (conflito com a outra lista ou função desconhecida):** `com.softwinner.awlivetv`, `com.htc.closedialog` (está rodando, função desconhecida), `com.softwinner.settingsassist`.
+  4. **Apps de streaming e demais (Netflix, Disney+, Prime, HBO, WBD, Pluto, Office, Kodi, Nova, calculadora, música, impressão):** é questão de gosto/espaço, não de RAM. Sugestão: só desativar o que você sabe que não usa.
+  5. **Espelhamento (`toofifi`, `huawei.connection`, `mphotool.airplay`):** só mexer se você não usa espelhar a tela do celular; teste depois. Eles vêm antes do Miracast/AirPlay nativos, que ficam.
+- Desativar em lotes pequenos e testar entre eles (`pm disable-user` é reversível com `pm enable`; agora há backup do eMMC em `backup/`).
 
 ## Cuidados
 - Recuperação por flash exige o botão sob a HDMI + cabo USB-A↔USB-A + ferramenta Allwinner **e o firmware original do seu
