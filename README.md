@@ -71,12 +71,13 @@ Datas = dia do commit (fuso do autor, UTC-3). Confiança: **[D]** código lido �
 | 2026-12-01 | `54c178f` | **Testado no aparelho:** APK com fundo preto instalado e o Projection setting funciona; os 90 PNGs azuis (blocos e controles) recoloridos para cinza neutro (variante A) por `scripts/recolor-settings-icons.py`; APK final gerado | V | DP "Editar o menu do Settings" |
 | 2026-12-01 | `92fdcec` | **Tema escuro do Settings instalado e aprovado no aparelho** (fundo preto + 90 PNGs em cinza); procedimento reproduzível documentado | V | DP "Editar o menu do Settings" |
 | 2026-12-01 | `d35ca08` | `float` de `ratio_tra_point` = fator de zoom (overscan 80–100 → 0,80–1,00) que escala o retângulo de destino antes da homografia; `MirrorMode`: **testado** Front/Rear/Ceiling/Rear Ceiling → `.ini` 0/1/3/2 (tabela de espelhamento confirmada); falta reiniciar para provar o 3→0; teste do menu minimalista registrado como pendência | D/V/? | DP "`tvserver`", "Pendência: teste do menu minimalista" |
-| 2026-12-01 | este commit | **Reinício com Ceiling testado:** o `.ini` está em 0 quando o `tvserver` sobe e volta a 3 segundos depois (reaplicado de `panelvalue`, coerente com a tabela); escritor que zera o `.ini` no boot não identificado | V/? | DP "`tvserver`" |
+| 2026-12-01 | `5146d9c` | **Reinício com Ceiling testado:** o `.ini` está em 0 quando o `tvserver` sobe e volta a 3 segundos depois (reaplicado de `panelvalue`, coerente com a tabela); escritor que zera o `.ini` no boot não identificado | V/? | DP "`tvserver`" |
+| 2026-12-01 | este commit | **Ninguém zera o `.ini` no boot** (correção): com registrador no aparelho, o `.ini` ficou em 3 e não foi tocado, mas o `tvserver` logou `iniMirrorMode = 0`; o analisador sobre o arquivo real devolve 3, logo ele lê outra cópia (provável modelo `/vendor/etc/tvconfig/panel_config/`, `MirrorMode=0`); estado inicial da tabela = 0; o `3→0` das 19:18 segue sem explicação | D/V/? | DP "`tvserver`" |
 
 **Para quem contribui:** cada commit que traz um achado novo deve acrescentar uma linha acima (data, commit, resumo, confiança, seção).
 
 ## Estado
-Keystone, zoom e modos de projeção diagnosticados até o código nativo (SurfaceFlinger, `libkeystone.so`, `libPxScale.so`, `tvserver`); backup do eMMC feito. Em aberto: identificar quem zera o `MirrorMode` no boot (tabela e reaplicação já confirmadas), inclinação física e o sinal do controle remoto. Lista completa na seção "Estado atual e pendências" do documento.
+Keystone, zoom e modos de projeção diagnosticados até o código nativo (SurfaceFlinger, `libkeystone.so`, `libPxScale.so`, `tvserver`); backup do eMMC feito. Em aberto: resolver de onde o `tvserver` lê o `MirrorMode` no boot (indício: modelo do `vendor`) e o `3→0` original, inclinação física e o sinal do controle remoto. Lista completa na seção "Estado atual e pendências" do documento.
 
 ## Outras referências
 `shift/sun50iw12p1-research` (porte de Linux mainline para o H713): complementar, mas os docs de FEL/backup são não verificados e se contradizem; avaliação detalhada em `DOCUMENTACAO-PROJETOR.md`, seção "Avaliação de outro repositório".
