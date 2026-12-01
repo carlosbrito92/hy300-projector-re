@@ -52,6 +52,15 @@ Diagnóstico estático e dinâmico do keystone/zoom/projeção feito; falta ler 
 ## Outras referências
 `shift/sun50iw12p1-research` (porte de Linux mainline para o H713): complementar, mas os docs de FEL/backup são não verificados e se contradizem; avaliação detalhada em `DOCUMENTACAO-PROJETOR.md`, seção "Avaliação de outro repositório".
 
+## Licença
+- **Scripts** (`scripts/`): [MIT](LICENSE).
+- **Documentação** (`*.md`, `pacotes-baseline.txt`): [CC BY 4.0](LICENSE-DOCS.txt). Pode copiar e adaptar, citando este repositório.
+- Nada do fabricante (binários, APKs, firmware, código decompilado) está aqui nem é licenciado por este repositório; marcas e nomes de produtos pertencem aos seus donos.
+- Projeto independente de pesquisa sobre um aparelho próprio, **sem vínculo** com o fabricante. Os achados são relatos de leitura e observação com níveis de confiança declarados; **sem garantias**.
+
+## Contribuir
+Achados novos, correções e testes em outros modelos/builds são bem-vindos (issues e pull requests). Informe o build (`ro.build.display.id`) e marque o nível de confiança ([D], [V], [S], [?]). **Não envie** firmware, APKs ou dumps do fabricante nem dados pessoais (e-mail, MAC, número de série).
+
 ## Aviso
 Desativar pacotes (`pm disable-user`) é reversível (`pm enable`), mas qualquer flash de firmware pode brickar o aparelho.
 Guarde o firmware original antes. Sem garantias.
