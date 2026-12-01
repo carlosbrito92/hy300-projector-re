@@ -553,9 +553,45 @@ Binários puxados com `adb pull` para `nativo/tvserver/` (ignorado pelo git): `/
 ## Dica de método: resolver a PLT em bibliotecas ARM do NDK r21 [V]
 Em `libtvpq.so`, `libsurfaceflinger.so` etc. (linkadas com lld), as chamadas `blx 0x...` vão para a `.plt`, e o `objdump` sem símbolos não dá nome. A PLT tem **cabeçalho de 32 bytes e entradas de 16 bytes** (12 de código + 4 de preenchimento `d4d4d4d4`); o nome da entrada *i* é o *i*-ésimo `JUMP_SLOT` de `readelf -rW` (seção `.rel.plt`): `nome = jump_slots[(alvo - plt - 32) // 16]`. Com cabeçalho de 20 e entradas de 12 (valores do binutils clássico) os nomes saem errados (ex.: `readdir` dentro de uma função de config). Para ler strings por `ldr rX,[pc,#n]` + `add rX,pc`, somar `pc = endereço_da_instrução_add + 4` e converter vaddr→offset pelos `PT_LOAD`.
 
-## Pendência: teste do menu minimalista do Settings (2026-12-01) [?, não iniciado]
-Pergunta do dono: um menu principal minimalista (`layout_home_activity.xml`, 8 blocos com fundo PNG 260×210 em dois estados) reduz a RAM ou acelera a abertura? **Estimativa antes de medir:** os 16 bitmaps somam ~3,5 MB; economia esperada de 1–4 MB de PSS e poucos ms na abertura, que é dominada pela criação do processo e carga do código; o ganho concreto seria menos risco de o `lowmemorykiller` matar outro app ao abrir o menu. `HomeActivity` só trata cliques pelos IDs (`home_*_rl`), então trocar os PNGs por formas XML não toca a lógica.
-**Protocolo:** versão 0 = layout atual (tema escuro já instalado) × versão 1 = mesmos IDs com fundos `shape` XML (cinza e cinza claro em foco), 10 repetições cada: `am start -W -n com.htc.htcsettings/com.htc.activity.HomeActivity` (a frio com `am force-stop` antes e a quente), `dumpsys meminfo com.htc.htcsettings` 3 s depois (PSS, gráficos, heap nativo, Dalvik) e `dumpsys gfxinfo` (quadros lentos), com o YouTube fechado; relatar média e variação, e dizer "sem efeito" se ficar no ruído.
+## Teste do menu minimalista do Settings (2026-12-01) [V]
+Pergunta do dono: um menu principal minimalista reduz a RAM ou acelera a abertura? **Estimativa antes de medir:** 1–4 MB de PSS e poucos ms. **Resultado: a RAM caiu bem mais que o previsto; a velocidade não mudou.**
+
+**Versão 1:** os 10 `res/drawable/home_*_bg.xml` (seletores que apontavam para PNGs 260×210 em dois estados) trocados por `selector` de `shape` retangular com cantos de 8 dp, `#1C1C1C` normal e `#4E4E4E` em foco/pressionado; IDs e `HomeActivity` intactos. Mesma receita de build e assinatura da seção "Editar o menu do Settings" (APK `HotackSettings-mini.apk`, assinado com a chave pública do AOSP, SHA-1 `27196e38…`).
+```xml
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:state_focused="true"><shape android:shape="rectangle"><solid android:color="#4E4E4E"/><corners android:radius="8dp"/></shape></item>
+  <item android:state_pressed="true"><shape android:shape="rectangle"><solid android:color="#4E4E4E"/><corners android:radius="8dp"/></shape></item>
+  <item><shape android:shape="rectangle"><solid android:color="#1C1C1C"/><corners android:radius="8dp"/></shape></item>
+</selector>
+```
+**Método:** YouTube TV fechado; por rodada, 10 aberturas a frio (`am force-stop` + Home, 3 s) e 10 a quente de `com.htc.activity.HomeActivity` com `am start -W` (TotalTime), e `dumpsys meminfo com.htc.htcsettings` 3 s depois. Tema escuro atual = v0; para não confundir com a recompilação que o `install -r` apaga (o código perde o `oat` compilado), v0 foi medido de novo depois de reinstalado (v0b). Médias ± desvio:
+
+| Versão | Abertura a frio (ms) | Abertura a quente (ms) | PSS total (MB) a frio / a quente | Gráficos (MB) | Native Heap (MB) |
+|---|---|---|---|---|---|
+| v0 (PNGs), antes de reinstalar | 520 ± 43 | 68 ± 7 | 34,2 / 35,7 | 12,7 / 12,5 | 8,0 |
+| v0b (PNGs), reinstalado | 580 ± 46 | 67 ± 5 | 35,8 / 36,3 | 12,8 / 12,4 | 9,5 / 9,1 |
+| **v1 (formas XML)** | 574 ± 41 | 64 ± 4 | **26,1 / 26,5** | **6,6 / 6,0** | 5,9 / 5,5 |
+
+- **RAM [V]:** −9,7 MB de PSS (−27%) contra v0b; os gráficos caem ~6,4 MB (não há mais bitmaps de 260×210 × 16) e o Native Heap ~3,5 MB. Maior que a estimativa de 1–4 MB. É medido só no processo do Settings enquanto o menu está aberto.
+- **Velocidade [V]:** a abertura a quente fica igual (~65 ms). A frio, v0 a 520 ms contra 575–580 ms de v0b e v1 mostra que os 55 ms a mais vêm da reinstalação; entre v0b e v1 não há diferença (574 × 580, dentro do desvio). **Sem efeito** na velocidade.
+- **Limites:** uma sessão, um aparelho, 10 repetições; não medi quadros lentos (`gfxinfo`) nem o efeito no resto do sistema; o visual de v1 não foi avaliado pelo dono.
+
+## Launcher: fundo preto e o anúncio na tela inicial (2026-12-01)
+O launcher é `com.htc.htclauncherhighenglishd08` (1.7.10, `sharedUserId=android.uid.system`, assinado com a mesma chave pública do AOSP, então pode ser refeito e reassinado como o Settings). Está em `/data/app` (atualização sobre o da ROM); APK de 21 MB, fora do git.
+
+**Fundo preto [V].** `HomeActivity` usa o tema `MyTheme_blue2`, com `windowBackground=transparent`; o azul `#0000ff` vinha do que ficava atrás. Troquei `windowBackground` para `@android:color/black` em `MyTheme_blue2` e `MyTheme_blue` (`res/values/styles.xml`), refiz e assinei com a receita de "Editar o menu do Settings" e instalei com `adb install -r`. Confirmado por captura de tela. A plaquinha do "+ Add" (`icon_home_add.png`) é branca com 20% de opacidade, então fica cinza sozinha sobre o preto. Os blocos coloridos (Netflix, YouTube, App Store, etc.) são PNGs e não foram alterados.
+
+**O "+ Add" [D]:** `layout_home_app_item.xml`, um bloco de atalhos favoritos (`AppFavoritesActivity`), sem relação com anúncios.
+
+**Anúncios na tela inicial [D]; a ligação com o anúncio visto no aparelho é [?].** O dono viu um anúncio de ~7 s no bloco "App Store" da tela inicial. O que o código mostra:
+- O layout `layout_home_activity.xml` tem três contêineres para anúncio dentro dos blocos (`ad_contain2` no Netflix, `whale_view` no YouTube, `ad_contain` no App Store), mais `full_ad` em tela cheia. `HomeActivity.z()` inicia um `AdService` do tipo `HOMESCREEN` (sem som). Há também `AdDisplayActivity` (exportada) e uso do mesmo SDK em `ScreenSaverService` (protetor de tela).
+- O SDK é o pacote `com.adpalyer.lib` (nome grafado assim), com a chave de app fixa no código. Os endereços são **HTTP sem TLS** para `api.360mads.com` (domínio de um terceiro; propriedade não verificada): `/api/device/activation` e `/api/ad-config/forward-ad?tagId=ad-exchange-test` (tag de teste em produção).
+- **O que ele envia [D]:** na ativação, um `deviceId` (UUID derivado do `ANDROID_ID`), o nome do pacote, `versionCode`, o id do app e o **endereço MAC** (`DeviceIdManager.getMacAddress`), mais o User-Agent com modelo, marca e versão do Android. A configuração de anúncios vem do servidor (frequência, intervalos sem anúncio, faixas de horário desativadas, restrição por página/atividade, "pulável").
+- **Execução de comandos:** `AdvancedShellExecutor` tenta `su` e depois comandos comuns, mas os usos que encontrei são `dumpsys window/activity` para saber qual atividade está no topo (`TopActivityContains`, restrição de página). **Não encontrei execução de comando recebido do servidor**, mas não li todos os caminhos.
+- Outros SDKs no mesmo APK: estatísticas da Baidu (`StatService.start` na tela inicial) e `com.zeasn.plugin` (carregamento de plugins com `ClassLoaderHookManager`; não analisado).
+- Os logs do SDK só saem com `persist.htc.log_switch=true` (padrão falso), então o log do aparelho não prova nem refuta o tráfego. **Não observei a rede**; falta capturar o DNS/HTTP para confirmar.
+
+Como o launcher roda com UID de sistema, qualquer código que ele carregue por esse SDK tem esse privilégio; por isso vale tratar como risco. **Opção, não aplicada:** neutralizar `HomeActivity.z()` e o `AdService` com um patch em smali (retornar logo), ou trocar o launcher por outro (requer cuidado: o menu de projeção depende do Settings, não do launcher).
 
 ## Estado atual e pendências (2026-11-30)
 **Feito:** baseline de pacotes; lote 1 desativado (9 pacotes, reiniciado, menu de projeção abre sem erro); mapeamento das
