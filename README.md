@@ -44,10 +44,34 @@ scripts/observar.sh <ip>:5555       # digite um rótulo + Enter antes de cada a�
 As pastas `apks/ framework/ nativo/ decompilado/ extraido/ tools/ logs/` são ignoradas pelo git (material do
 fabricante e logs do aparelho).
 
+## Linha do tempo das descobertas
+Datas = dia do commit (fuso do autor, UTC-3). Confiança: **[D]** código lido · **[V]** observado no aparelho · **[S]** strings/nomes · **[?]** hipótese. Detalhes de cada item na seção citada de `DOCUMENTACAO-PROJETOR.md` (DP) ou `DEBLOAT.md` (DB).
+
+| Data | Commit | Descoberta | Conf. | Onde |
+|---|---|---|---|---|
+| 2026-11-29 | `14cbb65` | Estado em `persist.*`; keystone = GPU no SurfaceFlinger; `PhoneWindowManager` calcula os 4 pontos no auto-keystone | D/V | DP início |
+| 2026-11-29 | `9a0131c` | Guia de debloat: lote 1 aplicado, lista do que não tocar | V | DB |
+| 2026-11-30 | `a3dffd9` | Observação guiada: zoom (`overscan` 80–100), 4 modos de projeção, auto-keystone e calibração do ângulo, editor manual | V | DP "Observação guiada" |
+| 2026-11-30 | `22af70e` | `libkeystone.so` lida; SurfaceFlinger lê as 8 props `persist.display.keystone_*` ×0,001 | D | DP "Lado nativo" |
+| 2026-11-30 | `fb75971` | Método de reprodução com Ghidra/rizin (o que fazer e evitar) | D | DP "Como reproduzir" |
+| 2026-11-30 | `595c153` | Transação **1050** do SurfaceFlinger: lê 8 floats e grava as props | D | DP "Lado nativo" |
+| 2026-11-30 | `90e94d0` | O Settings (`util/h.java`) envia o 1050; o valor do zoom é a lista dos 4 cantos | D | DP "Lado nativo" |
+| 2026-11-30 | `250a5c5` | `libPxScale.so`: homografia que reajusta o keystone ao trocar a proporção (16:9/16:10/4:3) | D | DP "Lado nativo" |
+| 2026-11-30 | `5eb7237` | `getKeyStoneMatrix`: homografia 4×4 dos 4 cantos; valores fora de [-1,1] são ignorados | D/? | DP "Lado nativo" |
+| 2026-11-30 | `5188b6e` | `persist.sys.keystone_vaf`: flag de pedido único que força 4 redesenhos | D | DP "Lado nativo" |
+| 2026-11-30 | `19ee1db` | Foco é anel físico (correção); `com.android.toofifi` com UID de sistema e chave de teste do AOSP | D/V | DB |
+| 2026-11-30 | `26d8961` | **Backup do eMMC pelo ADB sem root**: o `shell` lê `/dev/block/mmcblk0` (modo 666); `boot0` e U-Boot incluídos | V | DP "Backup do firmware" |
+| 2026-11-30 | `465bbe3` | Avaliação do repo `shift/sun50iw12p1-research`: FEL/backup não verificados e contraditórios | S | DP "Avaliação de outro repositório" |
+| 2026-11-30 | `3b17e91` | Lote 2 parcial aplicado (Aptoide, `htcotaupdate`); RAM: o lote 2 quase não libera memória | V | DB |
+| 2026-11-30 | `decacbd` | Loop de login do Google: GMS cai no FRP porque `config_persistentDataPackageName` está vazio | D/V/? | DP "Diagnóstico: login do Google" |
+| 2026-11-30 | `8f312bc` | `tvserver`: espelhamento do vídeo via MIPS (`/dev/cpu_comm`), OSD via GE2D; `panel_config.ini` na `Reserve0` | D/V | DP "`tvserver`" |
+| 2026-11-30 | `fba1c3f` | Licenças (MIT scripts, CC BY 4.0 documentação); repositório público | — | `LICENSE*` |
+| 2026-11-30 | este commit | Gravador do `MirrorMode`: Settings → `factorySetPanelValue` → `setLvdsConfig` → `saveConfig` → `panel_config.ini`; README com linha do tempo | D/? | DP "`tvserver`" |
+
+**Para quem contribui:** cada commit que traz um achado novo deve acrescentar uma linha acima (data, commit, resumo, confiança, seção).
+
 ## Estado
-Diagnóstico estático e dinâmico do keystone/zoom/projeção feito; falta ler o código nativo (código 1050 e
-`libkeystone.so`), foco e inclinação física, e o sinal do controle remoto. Lista completa na seção
-"Estado atual e pendências" do documento.
+Keystone, zoom e modos de projeção diagnosticados até o código nativo (SurfaceFlinger, `libkeystone.so`, `libPxScale.so`, `tvserver`); backup do eMMC feito. Em aberto: o corpo de `saveConfig`, por que o `MirrorMode` muda entre sessões, o `sprintf` das props, inclinação física e o sinal do controle remoto. Lista completa na seção "Estado atual e pendências" do documento.
 
 ## Outras referências
 `shift/sun50iw12p1-research` (porte de Linux mainline para o H713): complementar, mas os docs de FEL/backup são não verificados e se contradizem; avaliação detalhada em `DOCUMENTACAO-PROJETOR.md`, seção "Avaliação de outro repositório".
