@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Janela na chuva</title>
+<style>
+/* VOICE: quieto, noturno, contemplativo; a cena fala sozinha
+   IDEA: uma janela de madeira vista de fora, numa noite de chuva, com um abajur aceso lá dentro
+   PICTURE: a cena inteira em Three.js: vidro com gotas que escorrem e refratam a luz, chuva caindo na frente
+   COLOUR and TYPE: preto quente, âmbar do abajur, madeira molhada; sem texto visível
+   LAYOUT: tela cheia, sem texto nem controles (uso como wallpaper) */
+:root{color-scheme:dark;--ink:#e9d9c2;--dim:#9c8a74;--amber:#ffb45a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#030304;color:var(--ink);overflow:hidden}
+body{font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none}
+#fail{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--dim)}
+#fail[hidden]{display:none}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Animação: janela de madeira à noite, com luz âmbar acesa lá dentro, gotas escorrendo no vidro e chuva caindo" role="img"></canvas>
+<div id="fail" hidden>Seu navegador não conseguiu iniciar o WebGL, então a animação não pode rodar aqui.</div>
+
+<script type="module">
+import * as THREE from './three.module.min.js';
+{
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canvas = document.getElementById('c');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true }); }
+catch (e) { document.getElementById('fail').hidden = false; throw e; }
+renderer.setPixelRatio(0.75);
+canvas.addEventListener('webglcontextlost', () => location.reload());
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x030304);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 60);
+
+// dimensões da janela
+const W = 3.0, H = 2.3, CY = 0.25;
+const LAMP = new THREE.Vector3(0.05, CY + 0.42, 0);
+const lampUV = new THREE.Vector2(0.5 + LAMP.x / W, 0.5 + (LAMP.y - CY) / H);
+
+const GLSL_COMMON = `
+float S(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
+float N(float t){return fract(sin(t*12345.564)*7658.76);}
+vec3 N13(float p){vec3 p3=fract(vec3(p)*vec3(.1031,.11369,.13787));p3+=dot(p3,p3.yzx+19.19);
+  return fract(vec3((p3.x+p3.y)*p3.z,(p3.x+p3.z)*p3.y,(p3.y+p3.z)*p3.x));}
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+`;
+
+// ---------- parede de tábuas molhadas ----------
+const wallMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uLamp: { value: LAMP }, uFlicker: { value: 1 } },
+  vertexShader: `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+  fragmentShader: GLSL_COMMON + `
+  varying vec3 vW;uniform float uTime,uFlicker;uniform vec3 uLamp;
+  void main(){
+    vec2 p=vW.xy;float pw=.24;float px=p.x/pw;float id=floor(px);float f=fract(px);
+    float seam=S(0.,.05,f)*S(1.,.95,f);
+    float grain=noise(vec2(id*7.+f*3.,p.y*.9))*.5+noise(vec2(f*30.+id,p.y*3.))*.5;
+    vec3 wood=mix(vec3(.05,.03,.018),vec3(.12,.07,.035),grain)*(.75+.5*hash(vec2(id,1.)));
+    wood*=mix(.3,1.,seam);
+    float d=length((p-uLamp.xy)*vec2(.8,1.));
+    float light=exp(-d*1.25)*1.7*uFlicker;
+    float st=noise(vec2(px*6.,p.y*1.2+uTime*.55+id*3.1));
+    float wet=S(.6,.85,st);
+    vec3 col=wood*(.06+light)+vec3(1.,.62,.28)*wet*light*.14;
+    col=1.-exp(-col*1.3);
+    gl_FragColor=vec4(col,1.);
+  }`
+});
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), wallMat);
+wall.position.set(0, 0.5, -0.14);
+scene.add(wall);
+
+// ---------- vidro com gotas (adaptação do método de camadas de gotas) ----------
+const glassMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uLamp: { value: lampUV }, uAspect: { value: W / H }, uFlicker: { value: 1 } },
+  vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader: GLSL_COMMON + `
+  varying vec2 vUv;uniform float uTime,uAspect,uFlicker;uniform vec2 uLamp;
+  float Saw(float b,float t){return S(0.,b,t)*S(1.,b,t);}
+  vec2 DropLayer(vec2 uv,float t){
+    vec2 UV=uv;uv.y+=t*.75;vec2 a=vec2(6.,1.);vec2 grid=a*2.;
+    vec2 id=floor(uv*grid);float colShift=N(id.x);uv.y+=colShift;id=floor(uv*grid);
+    vec3 n=N13(id.x*35.2+id.y*2376.1);vec2 st=fract(uv*grid)-vec2(.5,0.);
+    float x=n.x-.5;float y=UV.y*20.;float wig=sin(y+sin(y));
+    x+=wig*(.5-abs(x))*(n.z-.5);x*=.7;
+    float ti=fract(t+n.z);y=(Saw(.85,ti)-.5)*.9+.5;
+    vec2 p=vec2(x,y);float d=length((st-p)*a.yx);
+    float mainDrop=S(.4,0.,d);
+    float r=sqrt(S(1.,y,st.y));float cd=abs(st.x-x);
+    float trail=S(.23*r,.15*r*r,cd);float front=S(-.02,.02,st.y-y);
+    trail*=front*r*r;
+    y=fract(UV.y*10.)+(st.y-.5);float dd=length(st-vec2(x,y));
+    float droplets=S(.3,0.,dd);
+    return vec2(mainDrop+droplets*r*front,trail);
+  }
+  float StaticDrops(vec2 uv,float t){
+    uv*=40.;vec2 id=floor(uv);uv=fract(uv)-.5;
+    vec3 n=N13(id.x*107.45+id.y*3543.654);vec2 p=(n.xy-.5)*.7;
+    float d=length(uv-p);float fade=Saw(.025,fract(t+n.z));
+    return S(.3,0.,d)*fract(n.z*10.)*fade;
+  }
+  vec2 Drops(vec2 uv,float t){
+    float s=StaticDrops(uv,t);vec2 m1=DropLayer(uv,t);vec2 m2=DropLayer(uv*1.85,t);
+    float c=S(.3,1.,s+m1.x+m2.x);
+    return vec2(c,max(m1.y,m2.y));
+  }
+  vec3 interior(vec2 uv,float blur){
+    vec2 p=(uv-uLamp)*vec2(uAspect,1.);float d=length(p);
+    float core=exp(-d*d*mix(320.,70.,blur));
+    float halo=exp(-d*mix(6.5,4.6,blur));
+    vec3 col=vec3(.045,.022,.01);
+    col+=vec3(.25,.12,.04)*S(0.,1.,uv.y)*.35;
+    col+=vec3(1.,.48,.12)*halo*.8*uFlicker;
+    col+=vec3(1.,.86,.58)*core*2.6*uFlicker;
+    for(int i=0;i<16;i++){
+      vec3 h=N13(float(i)*17.13+3.1);
+      vec2 bp=vec2(h.x,h.y*.95);float rr=mix(.012,.05,h.z);
+      float bd=length((uv-bp)*vec2(uAspect,1.));float sf=mix(.003,.03,blur);
+      float b=S(rr+sf,rr-sf,bd);
+      vec3 bc=fract(h.z*7.)>.7?vec3(.45,.62,.25):vec3(1.,.62,.22);
+      col+=bc*b*(.05+.35*halo);
+    }
+    return col;
+  }
+  void main(){
+    vec2 uv=vUv;float t=uTime*.22;
+    vec2 duv=vec2(uv.x*uAspect,uv.y)*1.25;
+    vec2 c=Drops(duv,t);vec2 e=vec2(.0012,0.);
+    float cx=Drops(duv+e,t).x;float cy=Drops(duv+e.yx,t).x;
+    vec2 n=vec2(cx-c.x,cy-c.x);
+    float fog=1.-clamp(max(c.x,c.y),0.,1.);
+    vec3 col=interior(uv+n*1.2,fog);
+    vec3 nn=normalize(vec3(-n*55.,1.));
+    vec3 ld=normalize(vec3((uLamp-uv)*vec2(uAspect,1.),.35));
+    col+=vec3(1.,.82,.5)*pow(max(dot(nn,ld),0.),18.)*c.x*.9*uFlicker;
+    col=mix(col,col*.62+vec3(.02,.013,.008),fog*.45);
+    col=1.-exp(-col*1.25);
+    gl_FragColor=vec4(col,1.);
+  }`
+});
+const glass = new THREE.Mesh(new THREE.PlaneGeometry(W, H), glassMat);
+glass.position.set(0, CY, -0.06);
+scene.add(glass);
+
+// brilho na névoa em frente ao vidro
+const glowMat = new THREE.ShaderMaterial({
+  uniforms: { uFlicker: { value: 1 } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader: `varying vec2 vUv;uniform float uFlicker;void main(){float d=length(vUv-.5)*2.;
+    float a=exp(-d*3.2)*.22*uFlicker;gl_FragColor=vec4(vec3(1.,.55,.18)*a,1.);}`
+});
+const glow = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), glowMat);
+glow.position.set(LAMP.x, LAMP.y - 0.15, 0.45);
+scene.add(glow);
+
+// ---------- caixilho de madeira ----------
+const wood = new THREE.MeshStandardMaterial({ color: 0x24170e, roughness: 0.38, metalness: 0.0 });
+const frame = new THREE.Group();
+const box = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wood); m.position.set(x, y, z); frame.add(m); };
+const T = 0.17, M = 0.065;
+box(W + 2 * T, T, 0.24, 0, CY + H / 2 + T / 2, 0);
+box(W + 2 * T, T, 0.24, 0, CY - H / 2 - T / 2, 0);
+box(T, H, 0.24, -W / 2 - T / 2, CY, 0);
+box(T, H, 0.24, W / 2 + T / 2, CY, 0);
+box(M, H, 0.15, -W / 6, CY, 0);
+box(M, H, 0.15, W / 6, CY, 0);
+box(W, M, 0.15, 0, CY, 0);
+const SILL_Y = CY - H / 2 - T - 0.05;
+box(W + 2 * T + 0.4, 0.1, 0.5, 0, SILL_Y, 0.16);
+scene.add(frame);
+
+scene.add(new THREE.HemisphereLight(0x1b2633, 0x0a0604, 0.35));
+const lampLight = new THREE.PointLight(0xffa04a, 7, 7, 1.6);
+lampLight.position.set(LAMP.x, LAMP.y, 0.0);
+scene.add(lampLight);
+const fill = new THREE.PointLight(0xff9a40, 1.6, 4, 1.8);
+fill.position.set(0, CY - 0.3, 0.9);
+scene.add(fill);
+
+// ---------- chuva ----------
+const RN = 700;
+const rpos = new Float32Array(RN * 6), rseed = new Float32Array(RN * 8);
+for (let i = 0; i < RN; i++) {
+  const x = (Math.random() - 0.5) * W, y = Math.random() * 3.4, z = 0.14 + Math.random() * 0.55;
+  const sp = Math.random(), ln = Math.random(), k = Math.random();
+  for (let v = 0; v < 2; v++) {
+    rpos.set([x, y, z], i * 6 + v * 3);
+    rseed.set([v, sp, ln, k], i * 8 + v * 4);
+  }
+}
+const rgeo = new THREE.BufferGeometry();
+rgeo.setAttribute('position', new THREE.BufferAttribute(rpos, 3));
+rgeo.setAttribute('aSeed', new THREE.BufferAttribute(rseed, 4));
+const rainMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uLamp: { value: LAMP }, uFlicker: { value: 1 }, uBox: { value: new THREE.Vector4(-W / 2, W / 2, CY - H / 2, CY + H / 2 - 0.12) } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `attribute vec4 aSeed;uniform float uTime,uFlicker;uniform vec3 uLamp;uniform vec4 uBox;varying vec3 vC;varying float vA;
+  void main(){
+    vec3 p=position;float speed=mix(5.,8.,aSeed.y);float Hh=3.4;
+    float y=mod(p.y-uTime*speed,Hh)+uBox.z-.5;float len=mix(.1,.32,aSeed.z);
+    vec3 q=vec3(p.x+(y-uBox.z)*.05,y,p.z);
+    q.y+=aSeed.x*len;q.x+=aSeed.x*len*.07;
+    float d=length((q.xy-uLamp.xy)*vec2(.75,1.));
+    float g=exp(-d*1.1)*uFlicker;
+    vC=mix(vec3(.3,.38,.48)*.35,vec3(1.,.7,.32),clamp(g*1.4,0.,1.));
+    float mx=smoothstep(uBox.x,uBox.x+.1,q.x)*(1.-smoothstep(uBox.y-.1,uBox.y,q.x));
+    float my=smoothstep(uBox.z,uBox.z+.12,q.y)*(1.-smoothstep(uBox.w-.12,uBox.w,q.y));
+    vA=(.18+.9*g)*mix(1.,.1,aSeed.x)*(.45+.55*aSeed.w)*mx*my;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
+  }`,
+  fragmentShader: `varying vec3 vC;varying float vA;void main(){gl_FragColor=vec4(vC*vA,1.);}`
+});
+scene.add(new THREE.LineSegments(rgeo, rainMat));
+
+// ---------- respingos no peitoril ----------
+const SN = 260;
+const spos = new Float32Array(SN * 3), sseed = new Float32Array(SN);
+for (let i = 0; i < SN; i++) {
+  spos.set([(Math.random() - 0.5) * (W + 0.6), SILL_Y + 0.055, -0.05 + Math.random() * 0.4], i * 3);
+  sseed[i] = Math.random();
+}
+const sgeo = new THREE.BufferGeometry();
+sgeo.setAttribute('position', new THREE.BufferAttribute(spos, 3));
+sgeo.setAttribute('aS', new THREE.BufferAttribute(sseed, 1));
+const splashMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uPx: { value: 1 }, uFlicker: { value: 1 } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `attribute float aS;uniform float uTime,uPx;varying float vL;
+  void main(){
+    float cyc=fract(uTime*(1.3+aS)+aS*17.);vL=cyc;
+    vec3 p=position;p.y+=cyc*.03;p.x+=(fract(aS*91.)-.5)*.02*cyc;
+    vec4 mv=modelViewMatrix*vec4(p,1.);
+    gl_PointSize=(4.+cyc*10.)*uPx/(-mv.z);
+    gl_Position=projectionMatrix*mv;
+  }`,
+  fragmentShader: `varying float vL;uniform float uFlicker;void main(){
+    vec2 c=gl_PointCoord-.5;float d=length(c);
+    float ring=smoothstep(.5,.3,d)*smoothstep(.1,.3,d);
+    float a=ring*(1.-vL)*step(vL,.35)*1.6*uFlicker;
+    gl_FragColor=vec4(vec3(1.,.72,.38)*a,1.);}`
+});
+scene.add(new THREE.Points(sgeo, splashMat));
+
+// ---------- câmera, tamanho, ponteiro ----------
+let baseDist = 4.4;
+const target = new THREE.Vector3(0, CY + 0.1, 0);
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  const halfW = 2.25, tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  baseDist = Math.max(4.4, halfW / (tanH * camera.aspect) + 0.2);
+  camera.updateProjectionMatrix();
+  splashMat.uniforms.uPx.value = h * renderer.getPixelRatio() / 900;
+}
+addEventListener('resize', resize);
+resize();
+
+const ptr = { x: 0, y: 0 }, sm = { x: 0, y: 0 };
+addEventListener('pointermove', e => {
+  ptr.x = (e.clientX / innerWidth) * 2 - 1;
+  ptr.y = (e.clientY / innerHeight) * 2 - 1;
+});
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let t = 0;
+const mats = [wallMat, glassMat, rainMat, splashMat];
+function frameLoop() {
+  requestAnimationFrame(frameLoop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  t += dt * (reduce ? 0.5 : 1);
+  const flick = 1 + 0.035 * Math.sin(t * 6.1) * Math.sin(t * 1.7) + 0.015 * Math.sin(t * 23.0);
+  for (const m of mats) { m.uniforms.uTime.value = t; m.uniforms.uFlicker.value = flick; }
+  glowMat.uniforms.uFlicker.value = flick;
+  lampLight.intensity = 7 * flick;
+  const k = reduce ? 0 : 1;
+  sm.x += (ptr.x - sm.x) * 0.04; sm.y += (ptr.y - sm.y) * 0.04;
+  camera.position.set(0.7 + k * (Math.sin(t * 0.13) * 0.12 + sm.x * 0.45), -1.25 + k * (sm.y * 0.3), baseDist);
+  camera.lookAt(target);
+  renderer.render(scene, camera);
+}
+frameLoop();
+}
+</script>
+</body>
+</html>

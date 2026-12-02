@@ -30,6 +30,7 @@ Detalhes, níveis de confiança ([D] código, [V] observado, [S] strings, [?] hi
 | `scripts/observar.sh` | Observação **somente leitura** via ADB: mudanças de props/sysfs + logcat filtrado; modo guiado com rótulos |
 | `exemplos/launcher-lista/` | Layout de exemplo para trocar a tela inicial do launcher por uma lista (sem material do fabricante) |
 | `scripts/gerar-glifos-launcher.py` | Gera os ícones cinza do exemplo a partir do seu APK decodificado |
+| `apps/chuva/` | `DreamService` próprio (protetor de tela "Janela na chuva", three.js num `WebView`, sem rede): fontes, `build.sh` e instruções de instalação e reversão |
 | `pacotes-baseline.txt` | Pacotes do aparelho antes de qualquer alteração (para desfazer o debloat) |
 
 ## Reproduzir
@@ -87,6 +88,7 @@ Datas = dia do commit (fuso do autor, UTC-3). Confiança: **[D]** código lido �
 | 2026-12-02 | `af26efa` | **WebView e WebGL verificados no aparelho; APK de teste com three.js:** WebView 83 (Chromium 83), Mali-G31, OpenGL ES 3.2; `WebGL 2.0` funciona e 4000 gotas em three.js 0.160 rodam a ~59 FPS (média de 31 s, desenhadas em 820×461 e ampliadas); falta testar `dpr` cheio, mais gotas e duração; armadilha: `d8` falha com classe interna não estática (usar `static`) | V | DP "Protetor de tela" |
 | 2026-12-02 | `af26efa` | **Artefato "Janela na chuva" (three.js) testado no aparelho:** o `importmap` não funciona no WebView 83 (precisa de Chromium 89+; usei `import` direto); em 1280×720 nativos ~8,4 FPS e o contexto WebGL é perdido após ~28 s (tela preta); em 615×346 ~26 FPS e em 410×231 ~40 FPS, estáveis; o `shader` do vidro é o custo dominante | V | DP "Protetor de tela" |
 | 2026-12-02 | `af26efa` | **Segunda versão do artefato "Janela na chuva" (sem HUD, som e pausa) testada:** shader do vidro idêntico, então o custo é o mesmo; 1280×720 nativos ~8,7 FPS (sem perda de contexto em 40 s, não conclusivo), 615×346 ~29,7 FPS estáveis; caminho: renderizar a ~615×346 e ampliar, ou simplificar o shader | V | DP "Protetor de tela" |
+| 2026-12-02 | este commit | **Primeiro `DreamService` próprio, `apps/chuva/`:** protetor de tela "Janela na chuva" (three.js 0.160 num `WebView`, 185 KB, sem rede nem anúncios, renderizado a 0,75× e ampliado); verificado no aparelho (iniciado por `Somnambulator`, anima, ~110 s sem perda de contexto, ~70 MB, tecla encerra); falta medir FPS no serviço, duração longa, disparo automático e reboot; `screensaver_components` ficou apontando para ele (reversão no README do app) | V | DP "Protetor de tela" |
 
 **Para quem contribui:** cada commit que traz um achado novo deve acrescentar uma linha acima (data, commit, resumo, confiança, seção).
 
@@ -97,7 +99,7 @@ Keystone, zoom e modos de projeção diagnosticados até o código nativo (Surfa
 `shift/sun50iw12p1-research` (porte de Linux mainline para o H713): complementar, mas os docs de FEL/backup são não verificados e se contradizem; avaliação detalhada em `DOCUMENTACAO-PROJETOR.md`, seção "Avaliação de outro repositório".
 
 ## Licença
-- **Scripts** (`scripts/`): [MIT](LICENSE).
+- **Scripts** (`scripts/`) e **app** (`apps/`): [MIT](LICENSE).
 - **Documentação** (`*.md`, `pacotes-baseline.txt`): [CC BY 4.0](LICENSE-DOCS.txt). Pode copiar e adaptar, citando este repositório.
 - Nada do fabricante (binários, APKs, firmware, código decompilado) está aqui nem é licenciado por este repositório; marcas e nomes de produtos pertencem aos seus donos.
 - Projeto independente de pesquisa sobre um aparelho próprio, **sem vínculo** com o fabricante. Os achados são relatos de leitura e observação com níveis de confiança declarados; **sem garantias**.
