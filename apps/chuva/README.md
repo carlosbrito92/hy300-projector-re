@@ -15,9 +15,21 @@ adb -s <ip>:5555 shell settings put secure screensaver_components br.hy300.chuva
 adb -s <ip>:5555 shell am start -n com.android.systemui/.Somnambulator   # inicia agora (teste)
 ```
 
+## Persistir após reboot (patch do launcher)
+
+O launcher (`com.htc.htclauncherhighenglishd08`) regrava `screensaver_components` com o protetor dele a cada boot. Sem o patch, a troca acima **não sobrevive ao reboot**. Aplique `scripts/patch-launcher-screensaver.sh` ao launcher instalado e reinstale (detalhes e testes em `DOCUMENTACAO-PROJETOR.md`):
+
+```sh
+P=$(adb -s <ip>:5555 shell pm path com.htc.htclauncherhighenglishd08 | tr -d '\r' | sed 's/package://')
+adb -s <ip>:5555 pull "$P" launcher-original.apk          # guarde: é o caminho de volta
+../../scripts/patch-launcher-screensaver.sh launcher-original.apk launcher-patched.apk
+adb -s <ip>:5555 install -r launcher-patched.apk
+```
+
 ## Reverter
 
 ```sh
 adb -s <ip>:5555 shell settings put secure screensaver_components com.htc.htclauncherhighenglishd08/com.htc.screensaver.ScreenSaverService
 adb -s <ip>:5555 uninstall br.hy300.chuva
+adb -s <ip>:5555 install -r launcher-original.apk   # se aplicou o patch do launcher
 ```
