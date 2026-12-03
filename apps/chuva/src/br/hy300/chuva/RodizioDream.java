@@ -50,6 +50,7 @@ public class RodizioDream extends DreamService {
             i = (i + 1) % cenas.length;
             p.edit().putInt("boot", boot).putInt("indice", i).apply();
         }
+        android.util.Log.i("Rodizio", "boot=" + boot + " indice=" + i + " de " + cenas.length + " -> " + cenas[i % cenas.length]);
         return cenas[i % cenas.length];
     }
 

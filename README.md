@@ -99,6 +99,7 @@ Datas = dia do commit (fuso do autor, UTC-3). Confiança: **[D]** código lido �
 | 2026-12-02 | `ec23b97` | **Segundo protetor no mesmo APK, `.RuaDream`:** "Rastros na rua molhada (pixel art)" (three.js, 31 KB). Com `DPR` 1 dava ~7,3 FPS; com `DPR = 0,5` chega a 14,9–15 FPS (o teto da cena) com a mesma imagem. APK 197 KB. O `adb install -r` exigiu desinstalar antes (chave de depuração diferente). |
 | 2026-12-02 | `a81f89b` | **Protetor único com rodízio de cenas (`RodizioDream`):** a cada boot mostra a próxima cena de `assets/cenas/*.html` (hoje chuva e rua), sem tela de escolha; testado com um reboot (`boot_count` 37→38: chuva→rua). Novas cenas entram só com um `.html` e recompilação. |
 | 2026-12-02 | `a81f89b` | **Terceira cena no rodízio, "Esperando o ônibus (pixel art)":** `assets/cenas/03-onibus.html` (26 KB), mesmos ajustes da rua; APK 205 KB. Rodízio conferido em 3 boots (38 rua, 39 ônibus, 40 volta à chuva). FPS da cena ainda não medido. |
+| 2026-12-03 | este commit | **Quarta cena no rodízio, "Rua molhada" com bokeh, e FPS das cenas:** rua e ônibus 15,0 FPS (teto da cena); o bokeh, suave e sem teto, dava 6–7 FPS a `DPR` 0,75, 14,5 a 0,5 e **~27 a 0,35** (adotado; pouca perda visual). O rodízio só avança quando o protetor entra no boot (corrige uma leitura minha que atribuí à cena errada). APK 218 KB. |
 
 **Para quem contribui:** cada commit que traz um achado novo deve acrescentar uma linha acima (data, commit, resumo, confiança, seção).
 
