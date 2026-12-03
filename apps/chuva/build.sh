@@ -22,7 +22,7 @@ fi
   -alias dbg -dname "CN=hy300 chuva" -keyalg RSA -keysize 2048 -validity 3650
 
 rm -rf build; mkdir -p build/classes build/dex
-javac --release 8 -cp "$AJ" -d build/classes src/br/hy300/chuva/RainDream.java 2>&1 | grep -v -i warn || true
+javac --release 8 -cp "$AJ" -d build/classes src/br/hy300/chuva/*.java 2>&1 | grep -v -i warn || true
 "$BT/d8" --release --lib "$AJ" --output build/dex build/classes/br/hy300/chuva/*.class
 "$BT/aapt2" link -o build/base.apk -I "$AJ" --manifest AndroidManifest.xml -A assets --min-sdk-version 30 --target-sdk-version 30
 (cd build && cp dex/classes.dex . && zip -q base.apk classes.dex)

@@ -26,8 +26,11 @@ public class RainDream extends DreamService {
         s.setBlockNetworkLoads(true);
         web.setWebViewClient(new Assets(getAssets()));
         setContentView(web);
-        web.loadUrl("https://appassets.local/index.html");
+        web.loadUrl("https://appassets.local/" + page());
     }
+
+    /** Página em assets/ que este protetor mostra; subclasses trocam a cena. */
+    protected String page() { return "index.html"; }
 
     @Override
     public void onDreamingStarted() {

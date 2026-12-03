@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rastros na rua molhada (pixel art)</title>
+<style>
+/* VOICE: noturno e seco; a cena fala por luz, não por texto
+   IDEA: avenida molhada à noite, exposição longa: carros viram rastros de luz e o asfalto devolve a cor
+   PICTURE: three.js renderizado em ~320x180 e ampliado sem suavização; paleta fixa de 42 cores e dithering ordenado
+   COLOUR and TYPE: preto-azulado, vermelho das lanternas, âmbar, branco quente dos faróis, toques de verde-água; sem texto
+   LAYOUT: tela cheia, sem controles (wallpaper) */
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#02040c;overflow:hidden}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;image-rendering:pixelated}
+#fail{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#8f9aa6;font:15px/1.5 system-ui,sans-serif}
+#fail[hidden]{display:none}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="Animação em pixel art: rua molhada à noite, rastros de luz vermelhos, âmbar e brancos de carros em movimento e seus reflexos no asfalto"></canvas>
+<div id="fail" hidden>Seu navegador não conseguiu iniciar o WebGL, então a animação não pode rodar aqui.</div>
+
+<script type="module">
+import * as THREE from './three.module.min.js';
+{
+const qs = new URLSearchParams(location.search);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canvas = document.getElementById('c');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); }
+catch (e) { document.getElementById('fail').hidden = false; throw e; }
+const DPR = 0.5;   // HY300: a passada final (paleta + dithering) é cara na Mali-G31; a cena já é desenhada em ~320x180
+renderer.setPixelRatio(DPR);
+canvas.addEventListener('webglcontextlost', () => location.reload());
+renderer.autoClear = true;
+
+// ------------------------------------------------------------------ constantes
+const FPS = qs.has('smooth') ? 60 : 15;      // passo de animação: cara de pixel art
+const FOV = 45, F = 1 / Math.tan(FOV * Math.PI / 360);
+const VPX = 0.62, VPY = 0.26;                // ponto de fuga em NDC
+const CAMY = 0.85, ZMIN = -110, ZNEAR = -1.1;
+const ASP_REF = 1.78;
+
+const PAL = ['#02040c','#040914','#070a14','#0b1523','#12151f','#161c28','#1f2a38','#2b303c','#3b4553','#4d5d6c','#6f7c86','#a2adb4','#d5dbdf','#f6f8fa',
+  '#180911','#2c1118','#460a14','#6a0e18','#9b1520','#c81e24','#ee2f26',
+  '#3a2420','#6f4844','#a45a45','#c44d3b','#e68356','#f2a15a',
+  '#7a3a12','#8a2a14','#b85e12','#d9531e','#f06a28','#ee8a1c','#ff9a2e','#ffb23c','#ffd36a','#fcd9a2','#fff0d0',
+  '#b01020',
+  '#0e3a3c','#1a7f80','#2fc4bc','#8ff0e6','#2a3f58','#587692','#a9c4d8'];
+const hex = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+const palGLSL = `const vec3 PAL[${PAL.length}] = vec3[${PAL.length}](${PAL.map(h => { const c = hex(h); return `vec3(${c.map(v => v.toFixed(4)).join(',')})`; }).join(',')});`;
+
+const U = {
+  uTime: { value: 0 }, uAspect: { value: 1.78 }, uF: { value: F },
+  uRes: { value: new THREE.Vector2(320, 180) },
+};
+
+// ------------------------------------------------------------------ GLSL comum
+const COMMON = `
+precision highp float;
+uniform float uTime, uAspect, uF;
+uniform vec2 uRes;
+const vec2 VP = vec2(${VPX},${VPY});
+const float CAMY = ${CAMY};
+const float ZMIN = ${ZMIN.toFixed(1)};
+float S(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
+#define smoothstep(a,b,x) S(a,b,x)
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float box(vec2 p, vec2 a, vec2 b){ return step(a.x,p.x)*step(p.x,b.x)*step(a.y,p.y)*step(p.y,b.y); }
+vec2 N(float fx,float fy){ return vec2(fx*2.-1., 1.-fy*2.); }   // fração da imagem -> NDC
+`;
+
+const VERT_FS = `
+varying vec2 vN;
+void main(){ vN=position.xy; gl_Position=vec4(position.xy,0.,1.); }`;
+
+// ------------------------------------------------------------------ fundo: céu, prédios, letreiros, chão
+const BG_FRAG = COMMON + `
+varying vec2 vN;
+float winGrid(vec2 p, vec2 o, vec2 cell, vec2 n, float dens, float seed){
+  vec2 q=(p-o)/cell; if(q.x<0.||q.y<0.||q.x>=n.x||q.y>=n.y) return 0.;
+  vec2 id=floor(q), f=fract(q);
+  float lit=step(dens,hash(id+seed));
+  return lit*step(.2,f.x)*step(f.x,.8)*step(.25,f.y)*step(f.y,.8);
+}
+vec4 wall(vec2 p, float sg, float seed, float sMin, float sMax){
+  float t=(p.x-VP.x)*sg;
+  if(t<.012) return vec4(0.);
+  float lt=log(t)*3.8118+seed;
+  float i=floor(lt), fc=fract(lt);
+  float h=hash(vec2(i,seed*3.1+1.));
+  float r=(p.y-VP.y)/(t*mix(sMin,sMax,h));
+  if(r<0.||r>1.) return vec4(0.);
+  float far=1.-S(.0,.9,t);
+  vec3 b=mix(vec3(.040,.046,.062),vec3(.010,.013,.022),hash(vec2(i,seed+5.)));
+  float panel=step(.80,hash(vec2(i,seed+9.)));
+  b=mix(b,vec3(.095,.100,.118)*(.75+.5*fc),panel*S(.2,.9,t));
+  b=mix(b,vec3(.070,.092,.130),far*.5);
+  b*=1.+.9*step(fc,.035);
+  b*=1.-.45*step(fract(r*14.),.10);
+  b+=vec3(.05,.07,.10)*step(.955,r)*(.4+.6*S(.1,.9,t));
+  float wi=floor(fc*5.), wr=floor(r*14.);
+  float fx=fract(fc*5.), fy=fract(r*14.);
+  float lit=step(.74,hash(vec2(wi+i*7.,wr+seed)))*step(.45,hash(vec2(i,seed+11.)))*step(.2,fx)*step(fx,.8)*step(.28,fy)*step(fy,.78)*step(r,.93);
+  vec3 wc=mix(vec3(1.,.78,.45),vec3(.62,.84,1.),step(.78,hash(vec2(wi,wr+i))));
+  b+=wc*lit*.5*(1.-far*.4);
+  return vec4(b,1.);
+}
+void main(){
+  vec2 p=vN; float up=p.y-VP.y;
+  // ---- ceu
+  vec3 col=mix(vec3(.070,.095,.140),vec3(.016,.034,.078),S(0.,.9,up));
+  col+=vec3(.012,.026,.050)*exp(-pow(length((p-vec2(.80,.92))*vec2(.8,1.)),2.)*1.8);
+  col+=vec3(.12,.08,.05)*exp(-up*up*55.)*exp(-pow((p.x-VP.x)*.8,2.)*1.4)*.55;
+  // ---- predios: paredes em perspectiva (tetos e andares convergem para o ponto de fuga)
+  float hz=1.-S(.0,.9,up);
+  vec3 fog=vec3(.060,.080,.115);
+  { float u=p.x/.085; float i=floor(u+(hash(vec2(floor(u*.5),1.))-.5)*.8); float h=hash(vec2(i,3.));
+    float top=VP.y+.08+.30*h*exp(-abs(p.x-VP.x)*1.1);
+    if(p.y<top) col=vec3(.034,.044,.066)+vec3(.02,.025,.04)*step(fract(u),.07); }
+  { vec4 w=wall(p,-1.,0.,.40,.90); col=mix(col,w.rgb,w.a); }
+  { vec4 w=wall(p, 1.,7.,.80,2.00); col=mix(col,w.rgb,w.a); }
+  float wg=winGrid(p,vec2(.595,.725),vec2(.026,.040),vec2(4.,4.),.12,2.);
+  col+=vec3(1.,.82,.50)*.85*wg;
+  col+=vec3(.02,.05,.10)*exp(-pow(length((p-vec2(.74,.93))*vec2(.7,1.)),2.)*2.2);   // retalho de ceu
+  // placas verticais
+  col=mix(col,vec3(.55,.50,.40),box(p,N(.400,.17),N(.417,.095))*.8);
+  col=mix(col,vec3(.03,.03,.04),box(p,N(.404,.14),N(.413,.125))*.9);
+  col=mix(col,vec3(.62,.66,.72),box(p,N(.516,.10),N(.540,.0))*.55);
+  // ---- letreiros e vitrines
+  vec2 a=N(.249,.137), b=N(.288,.0235);
+  float redS=box(p,a,b);
+  col=mix(col,vec3(.92,.16,.13),redS);
+  vec2 c=(a+b)*.5;
+  col=mix(col,vec3(1.,.97,.92),redS*(box(p,c-vec2(.009,.052),c+vec2(.009,.052))+box(p,c-vec2(.026,.019),c+vec2(.026,.019)))*.98);
+  col+=vec3(.5,.06,.04)*exp(-pow(length((p-c)*vec2(1.4,.8)),2.)*160.)*.5;
+  a=N(.121,.203); b=N(.2275,.144);
+  float orS=box(p,a,b);
+  float dots=step(.55,hash(floor(p*vec2(120.,70.))));
+  col=mix(col,mix(vec3(1.,.55,.14),vec3(1.,.82,.45),dots*.8),orS*.95);
+  col+=vec3(.45,.17,.05)*exp(-pow(length((p-(a+b)*.5)*vec2(1.,1.6)),2.)*60.)*.4;
+  col=mix(col,vec3(.90,.66,.20),box(p,vec2(-.758,.44),vec2(-.696,.49))*.9);
+  col=mix(col,vec3(.62,.84,.86),box(p,vec2(-.414,.364),vec2(-.383,.471))*.95);
+  col=mix(col,vec3(.92,.58,.16),box(p,vec2(-.38,.34),vec2(-.34,.44))*.9);
+  col=mix(col,vec3(.60,.46,.16),(box(p,vec2(-.145,.56),vec2(-.118,.665))+box(p,vec2(-.114,.56),vec2(-.089,.665)))*.85);
+  col=mix(col,vec3(.88,.88,.84),box(p,vec2(.04,.65),vec2(.06,.68)));
+  // postes finos
+  col=mix(col,vec3(.035,.04,.055),box(p,vec2(-.67,.40),vec2(-.655,.97))*.8);
+
+  // ---- chao: asfalto molhado
+  if(up<0.){
+    float d=-up;
+    float zn=CAMY*uF/d;                              // distancia ao ponto do chao
+    vec2 gw=vec2((p.x-VP.x)*uAspect/uF*zn, zn);     // x, z (positivo a frente)
+    vec3 g=mix(vec3(.020,.030,.048),vec3(.012,.018,.030),S(0.,.6,d));
+    g+=vec3(.040,.048,.062)*exp(-d*14.);
+    // manchas de brilho azul-acinzentado, esticadas na horizontal
+    vec2 fp=gl_FragCoord.xy;
+    float sh=vnoise(vec2(fp.x/7.,fp.y/1.8)+floor(uTime*3.)*.13);
+    float big=vnoise(vec2(p.x*2.2+1.7,p.y*5.2));
+    g+=vec3(.26,.30,.36)*S(.44,.78,sh)*S(.30,.60,big)*(1.-S(.0,.95,d))*1.3;
+    float bar=S(.52,.88,vnoise(vec2(floor(fp.x/5.)*1.9,floor(fp.y/16.)*.8+floor(uTime*3.)*.2)));
+    g+=vec3(.10,.13,.18)*bar*S(.0,.25,d)*(1.-S(.25,.8,d))*S(.2,.6,vnoise(vec2(p.x*3.,1.)));
+    g*=1.-.6*step(.86,hash(vec2(floor(fp.y),floor(fp.x/30.))));
+    g+=vec3(.01,.012,.016)*vnoise(fp*.5);
+    // veios em perspectiva (rachaduras, marcas de pneu) e manchas em bloco
+    float dxp=p.x-VP.x; float ang=up/min(dxp,-.03);
+    float kk=floor(ang*30.); float fk=fract(ang*30.);
+    float seg=step(.45,vnoise(vec2(d*26.+kk*4.1,kk*1.7)))*step(dxp,0.);
+    float crack=step(.80,hash(vec2(kk,4.)))*step(fk,.18)*seg;
+    g=mix(g,g*.35,crack*.9);
+    float lite=step(.90,hash(vec2(kk,9.)))*step(.55,fk)*step(fk,.72)*seg;
+    g+=vec3(.05,.065,.09)*lite*(1.-S(.0,.7,d));
+    float pb=vnoise(vec2(floor(fp.x/10.)*.37,floor(fp.y/3.)*.23)+3.);
+    g+=vec3(.040,.055,.080)*S(.60,.82,pb)*(1.-S(.0,.8,d));
+    g*=1.-.35*S(.35,.20,pb)*S(.0,.3,d);
+    g+=vec3(.55,.65,.80)*step(.992,hash(floor(fp*vec2(.5,1.))))*S(.5,.8,big)*(1.-S(.0,.6,d));
+    // faixa de pista (diagonal fina)
+    float s=.446; float dl=((p.y-VP.y)-s*(p.x-VP.x));
+    float lane=1.-S(.004,.012,abs(dl)); lane*=step(.18,hash(vec2(floor(p.x*60.),3.)));
+    g+=vec3(.42,.47,.55)*lane*S(.0,.08,d)*.75;
+    col=g;
+  }
+  gl_FragColor=vec4(col,1.);
+}`;
+
+// ------------------------------------------------------------------ rastros de carros (e reflexos)
+const TRAIL_VERT = COMMON + `
+attribute vec4 aA;   // dx, dy (rel. camera), comprimento, velocidade
+attribute vec4 aB;   // fase, meia-largura (m), reflexo, id
+attribute vec4 aCol; // rgb, intensidade
+uniform float uMirror, uMinPx;
+varying float vU, vV, vZ, vId, vLen; varying vec4 vCol; varying float vRefl;
+const float ZNEAR_ = ${ZNEAR.toFixed(1)};
+vec4 pj(vec3 p){ return projectionMatrix*vec4(p,1.); }
+void main(){
+  float len=aA.z, spd=aA.w;
+  float span=(ZNEAR_-ZMIN)+2.*len;
+  float s=mod(aB.x*span+abs(spd)*uTime, span);
+  float zH,zT;
+  if(spd>0.){ zH=ZMIN+s; zT=zH-len; } else { zH=ZNEAR_+len-s; zT=zH+len; }
+  float zA=clamp(zH,ZMIN,ZNEAR_), zB=clamp(zT,ZMIN,ZNEAR_);
+  float u=position.x, side=position.y;
+  float y=mix(aA.y,-(2.*CAMY+aA.y),uMirror);
+  vec4 cA=pj(vec3(aA.x,y,zA)), cB=pj(vec3(aA.x,y,zB));
+  float z=mix(zB,zA,u);
+  vec4 c=pj(vec3(aA.x,y,z));
+  vec2 nA=cA.xy/cA.w, nB=cB.xy/cB.w;
+  vec2 dpx=(nA-nB)*uRes*.5;
+  vec2 dir=length(dpx)>.001?normalize(dpx):vec2(1.,0.);
+  // a ponta mais proxima pode ir muito alem da tela: usa a direcao do ponto atual
+  vec2 nrm=vec2(-dir.y,dir.x);
+  float hw=max(uMinPx, aB.y*uF/max(-z,.2)*uRes.y*.5);
+  hw=min(hw,26.);
+  hw*=1.+1.1*S(.82,1.,u);
+  hw*=mix(1.,1.15,uMirror);
+  vec2 nn=nrm*(nrm.y<0.?-1.:1.);
+  vec2 ex=normalize(mix(nn,vec2(0.,1.),.35*uMirror));
+  vec2 n2=c.xy/c.w+ex*side*hw*2./uRes;
+  float degenerate=step(abs(zA-zB),.05);
+  gl_Position=vec4(n2*c.w, 0., c.w)+vec4(degenerate*9.,0.,0.,0.);
+  vU=u; vV=side; vZ=z; vId=aB.w; vLen=len; vCol=aCol; vRefl=aB.z;
+}`;
+const TRAIL_FRAG = COMMON + `
+uniform float uMirror;
+varying float vU, vV, vZ, vId, vLen, vRefl; varying vec4 vCol;
+void main(){
+  float across=exp(-vV*vV*(2.4-1.3*uMirror));
+  float tail=S(0.,.6,vU)*(1.-S(.97,1.,vU));
+  float head=pow(vU,6.);
+  float fog=S(ZMIN,ZMIN+34.,vZ);
+  float n=vnoise(vec2(vU*vLen*.30+vId*7.3,vId*1.7));
+  float I=vCol.a*across*(.30+.70*tail)*(.55+.75*n)*fog+head*1.25*across*fog;
+  if(uMirror>.5){
+    vec2 fp=gl_FragCoord.xy;
+    float cell=vnoise(vec2(floor(fp.x/12.)*.9+vId*3.1, floor(fp.y/7.)*.7+floor(uTime*4.)*.6));
+    float gate=S(.20,.50,cell);
+    float yN=fp.y/uRes.y, xN=fp.x/uRes.x;
+    float rip=step(.90,hash(vec2(floor(fp.y), floor(fp.x/22.)+vId)));
+    I*=gate*(1.-.65*rip)*vRefl*(.66+.34*S(.0,.55,yN))*(.45+.55*S(.0,.45,xN))*1.25;
+  }
+  vec3 rc=vCol.rgb*mix(vec3(1.),vec3(1.,.55,.65),uMirror);
+  gl_FragColor=vec4(rc*I,1.);
+}`;
+
+// ------------------------------------------------------------------ luzes distantes e reflexos verticais (em NDC)
+const LIGHT_VERT = COMMON + `
+attribute vec4 aP;   // x, y (NDC), raio em px, tipo
+attribute vec2 aQ;   // fase, intensidade
+varying vec2 vQ; varying vec3 vC; varying float vI; varying float vBig;
+void main(){
+  vBig=step(2.5,aP.z);
+  vec2 ndc=aP.xy; float r=aP.z; float ty=aP.w;
+  vec3 col=vec3(1.,.93,.80);
+  if(ty<.5&&r>2.5) col=vec3(.80,1.,.88);
+  if(ty>.5&&ty<1.5) col=vec3(1.,.62,.18);
+  else if(ty>1.5&&ty<2.5) col=vec3(.30,1.,.92);
+  else if(ty>2.5&&ty<3.5) col=vec3(1.,.18,.12);
+  else if(ty>3.5&&ty<4.5) col=vec3(.80,.92,1.);
+  else if(ty>4.5){                                    // semaforo: verde-agua -> ambar -> vermelho
+    float t=mod(uTime+aQ.x*14.,14.);
+    col=t<6.?vec3(.30,1.,.92):(t<7.5?vec3(1.,.62,.18):vec3(1.,.18,.12));
+  }
+  float tw=.88+.12*sin(uTime*2.1+aQ.x*40.);
+  vC=col; vI=aQ.y*tw; vQ=position.xy;
+  float R=r+5.*step(2.5,r);
+  gl_Position=vec4(ndc+position.xy*(R+1.2)*2./uRes,0.,1.);
+  vQ=position.xy*(R+1.2)/max(r,.5);
+}`;
+const LIGHT_FRAG = COMMON + `
+varying vec2 vQ; varying vec3 vC; varying float vI; varying float vBig;
+void main(){
+  float d=length(vQ);
+  float core=1.-S(.85,1.1,d);
+  float halo=exp(-d*d*.9)*.30+vBig*exp(-d*d*.30)*.30*(1.-S(1.5,2.4,d));
+  gl_FragColor=vec4(vC*(core*1.6+halo)*vI,1.);
+}`;
+const REFL_VERT = COMMON + `
+attribute vec4 aP;   // x, y topo (NDC), comprimento (NDC), largura px
+attribute vec4 aC;   // rgb, intensidade
+varying vec2 vUV; varying vec4 vC; varying float vId;
+void main(){
+  vec2 uv=position.xy*.5+.5;
+  vec2 d=aP.xy-VP; vec2 away=d*uRes;
+  vec2 dv=normalize(mix(vec2(0.,-1.),away/max(length(away),1.),.62*S(.04,.45,length(d))));
+  dv=normalize(vec2(dv.x,min(dv.y,-.30)));
+  vec2 perp=vec2(-dv.y,dv.x);
+  vec2 ndc=vec2(aP.x+dv.x/(-dv.y)*aP.z*uv.y*uRes.y/uRes.x, aP.y-aP.z*uv.y);
+  ndc+=position.x*aP.w*perp*2./uRes;
+  gl_Position=vec4(ndc,0.,1.);
+  vUV=uv; vC=aC; vId=aP.x*37.;
+}`;
+const REFL_FRAG = COMMON + `
+varying vec2 vUV; varying vec4 vC; varying float vId;
+void main(){
+  vec2 fp=gl_FragCoord.xy;
+  float across=1.-S(.3,1.,abs(vUV.x*2.-1.));
+  float along=(1.-S(.0,1.,vUV.y))*S(.0,.05,vUV.y);
+  float cell=vnoise(vec2(floor(fp.x/8.)+vId, floor(fp.y/3.)*.9+floor(uTime*5.)*.6));
+  float gate=S(.28,.60,cell);
+  float I=vC.a*across*(.25+.75*along)*gate;
+  gl_FragColor=vec4(vC.rgb*I,1.);
+}`;
+
+// ------------------------------------------------------------------ calcada e meio-fio (a direita)
+const SIDE_FRAG = COMMON + `
+varying vec2 vN;
+float curbX(float y){
+  if(y<-.409) return mix(.4175,.5963,(y+1.)/.591);
+  if(y<-.067) return mix(.5963,.7033,(y+.409)/.342);
+  if(y<.082)  return mix(.7033,.7867,(y+.067)/.149);
+  if(y<.157) return mix(.7867,.894,(y-.082)/.075);
+  return mix(.894,1.0,clamp((y-.157)/.063,0.,1.));
+}
+float blob(vec2 p, vec2 c, vec2 r){ vec2 d=(p-c)/r; return exp(-dot(d,d)); }
+float glint(vec2 p, vec4 r, vec2 fp, float seed){
+  vec2 c=(r.xy+r.zw)*.5, h=(r.zw-r.xy)*.5;
+  float ax=1.-S(.35,1.,abs((p.x-c.x)/h.x));
+  float t=(p.y-r.y)/(r.w-r.y);
+  float ay=S(.0,.12,t)*(1.-S(.45,1.,t));
+  float gate=S(.18,.5,vnoise(vec2(floor(fp.x/2.)+seed, floor(fp.y/1.2)*.8)));
+  return ax*ay*(.55+.45*gate)*step(0.,t)*step(t,1.);
+}
+void main(){
+  vec2 p=vN; vec2 fp=gl_FragCoord.xy;
+  if(p.y>.19){ gl_FragColor=vec4(0.); return; }
+  float xc=curbX(p.y)+(hash(vec2(floor(fp.y),1.))-.5)*.006;
+  float dx=p.x-xc;
+  if(dx<0.){ gl_FragColor=vec4(0.); return; }
+  // lajes em perspectiva: fileiras quase horizontais, levemente inclinadas
+  float yy=p.y+.035*(p.x-.8);
+  float rowF=48.6/(1.6-yy);
+  float ri=floor(rowF), rf=fract(rowF);
+  float u=(p.x-.95)/(1.6-yy);
+  float cu=u*7.2+ri*.37;
+  float ci=floor(cu), cf=fract(cu);
+  float slab=hash(vec2(ci,ri));
+  vec3 col=mix(vec3(.040,.052,.072),vec3(.110,.140,.180),slab*.8+.1);
+  // zonas de brilho molhado (centro-baixo e meio)
+  float zone=blob(p,vec2(.78,-.46),vec2(.11,.09))*1.0+blob(p,vec2(.74,-.86),vec2(.14,.15))*1.1+blob(p,vec2(.84,-.12),vec2(.14,.07))*.7+blob(p,vec2(.66,-.64),vec2(.06,.2))*.5;
+  zone=clamp(zone+.22*vnoise(p*vec2(5.,9.)),0.,1.2);
+  float g=hash(floor(fp));
+  float g2=hash(floor(fp*vec2(.5,1.))+7.);
+  col*=.62+.80*g;                                                   // grao fino do concreto
+  float spark=step(1.-zone*.80,g2);                                 // faiscas de agua
+  col+=vec3(.85,.92,1.)*spark*(.45+.55*g)*zone*1.25;
+  col+=vec3(.05,.07,.10)*zone;
+  // juntas: linha escura e um fio claro logo abaixo
+  float rowPx=(1.6-yy)*(1.6-yy)/48.6*uRes.y*.5;
+  float jw=max(.09,1.4/rowPx);
+  float joint=1.-S(.0,jw,rf);
+  float lip=S(jw,jw*1.8,rf)*(1.-S(jw*1.8,jw*3.2,rf));
+  col*=1.-.92*joint;
+  col+=vec3(.05,.06,.08)*lip*(.4+zone);
+  float vj=(1.-S(.0,.02,min(cf,1.-cf)))*step(.55,hash(vec2(ci+3.,ri)));
+  col*=1.-.6*vj;
+  // profundidade: o fim da calcada some no azul escuro
+  float far=S(-.15,.19,p.y);
+  col=mix(col,vec3(.020,.032,.052),far*.6);
+  // meio-fio: face clara, fio brilhante na quina, sombra depois
+  float cw=.030*(1.-.65*S(-.6,.19,p.y));
+  float face=1.-S(cw*.85,cw,dx);
+  vec3 cfc=mix(vec3(.17,.20,.24),vec3(.34,.38,.43),g*.6+.1*zone)*(.8+.4*vnoise(vec2(p.y*30.,3.)));
+  col=mix(col,cfc,face*.95);
+  float edge=1.-S(.0,.008,dx);
+  col+=vec3(.40,.44,.50)*edge*(.5+.5*hash(vec2(floor(fp.y),9.)));
+  col+=vec3(.30,.10,.07)*edge*S(.1,-.5,p.y)*.7;
+  col*=1.-.35*S(cw,cw*1.6,dx)*(1.-S(cw*1.6,cw*2.6,dx));
+  // reflexos coloridos do lado direito
+  vec3 orc=vec3(1.,.40,.12);
+  float og=glint(p,vec4(.946,-.290,.984,-.160),fp,3.)*2.4+glint(p,vec4(.953,-.035,.978,.060),fp,9.)*1.8+glint(p,vec4(.950,-.47,.976,-.370),fp,5.)*.9;
+  col+=orc*og+vec3(.9,.7,.35)*og*og*.35;
+  col+=vec3(1.,.14,.08)*glint(p,vec4(.955,.10,.995,.19),fp,11.)*.7;
+  col*=1.-.7*S(.985,1.,p.x);
+  gl_FragColor=vec4(col,1.);
+}`;
+
+// ------------------------------------------------------------------ pos: bloom, paleta, dithering
+const BRIGHT_FRAG = `
+precision highp float; uniform sampler2D tS; uniform float uTh; varying vec2 vUv;
+void main(){ vec3 c=texture2D(tS,vUv).rgb; gl_FragColor=vec4(max(c-vec3(uTh),0.),1.); }`;
+const BLUR_FRAG = `
+precision highp float; uniform sampler2D tS; uniform vec2 uDir; varying vec2 vUv;
+void main(){
+  vec3 s=texture2D(tS,vUv).rgb*.227027;
+  s+=texture2D(tS,vUv+uDir*1.3846).rgb*.3162+texture2D(tS,vUv-uDir*1.3846).rgb*.3162;
+  s+=texture2D(tS,vUv+uDir*3.2308).rgb*.0703+texture2D(tS,vUv-uDir*3.2308).rgb*.0703;
+  gl_FragColor=vec4(s,1.);
+}`;
+const FINAL_FRAG = `
+precision highp float;
+uniform sampler2D tS, tB1, tB2; uniform vec2 uBuf, uCells; uniform float uPix;
+varying vec2 vUv;
+${palGLSL}
+float S(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
+float bayer(vec2 c){
+  const float B[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
+  vec2 m=mod(c,4.);
+  return (B[int(m.y)*4+int(m.x)]+.5)/16.;
+}
+void main(){
+  vec2 cell=floor(gl_FragCoord.xy/uPix);
+  vec2 uv=(cell+.5)/uCells;
+  vec3 c=texture2D(tS,uv).rgb+texture2D(tB1,uv).rgb*.34+texture2D(tB2,uv).rgb*.48;
+  c=1.-exp(-c*1.55);
+  vec2 q=(uv*2.-1.);
+  float vg=1.-.78*pow(clamp(length(q*vec2(.80,.92)),0.,1.5),2.4);
+  c*=clamp(vg,0.,1.);
+  float lum=dot(c,vec3(.3,.59,.11));
+  float amp=.015+.075*S(.08,.5,lum);
+  c+=(bayer(cell)-.5)*amp;
+  float best=1e9; vec3 bc=PAL[0];
+  for(int i=0;i<${PAL.length};i++){
+    vec3 d=(PAL[i]-c)*vec3(1.,1.15,.85);
+    float e=dot(d,d);
+    if(e<best){best=e;bc=PAL[i];}
+  }
+  gl_FragColor=vec4(bc,1.);
+}`;
+
+// ------------------------------------------------------------------ geometria
+const quad = new THREE.PlaneGeometry(2, 2);
+function mkRT(w, h, filter) {
+  return new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: filter, magFilter: filter, depthBuffer: false, generateMipmaps: false });
+}
+function mulberry(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const R = mulberry(11);
+const rr = (a, b) => a + (b - a) * R();
+
+// ---- rastros
+const dyFor = (dx, yL) => dx * (yL - VPY) / (ASP_REF * (-1 - VPX));
+const groups = [
+  { n: 14, y: [.285, .365], col: [1, .07, .05], len: [34, 90], spd: [-52, -28], w: [.016, .034], I: [.95, 1.40], rf: .75 },  // lanternas, faixa grossa
+  { n: 9,  y: [.40, .62],   col: [1, .05, .07], len: [40, 100], spd: [-46, -26], w: [.008, .016], I: [1.1, 1.5], rf: .35 },   // lanternas, linhas finas
+  { n: 4,  y: [.62, .80],   col: [1, .06, .06], len: [90, 120], spd: [-34, -26], w: [.010, .016], I: [1.3, 1.8], rf: .12 },   // rastros longos inclinados
+  { n: 11, y: [.225, .30],  col: [1, .36, .06], len: [26, 80], spd: [30, 52], w: [.013, .026], I: [.95, 1.35], rf: .22 },     // laranja
+  { n: 12, y: [.05, .20],   col: [1, .60, .15], len: [30, 90], spd: [26, 48], w: [.013, .030], I: [.90, 1.30], rf: .12 },     // ambar
+  { n: 8,  y: [.215, .25],  col: [1, .92, .80], len: [9, 42], spd: [38, 64], w: [.010, .022], I: [1.2, 1.7], rf: .15 },       // farois brancos
+  { n: 6,  y: [.25, .275],  col: [1, .95, .85], len: [10, 30], spd: [22, 40], w: [.010, .018], I: [.8, 1.1], rf: .3, dx: [-1.6, -2.6] }, // farois no fundo
+];
+const trails = [];
+let id = 0;
+for (const g of groups) for (let i = 0; i < g.n; i++) {
+  const dx = g.dx ? rr(...g.dx) : -rr(2.2, 5.6), yL = rr(g.y[0], g.y[1]);
+  trails.push({
+    dx, dy: dyFor(dx, yL), len: rr(...g.len), spd: rr(...g.spd), phase: R(), w: rr(...g.w), rf: g.rf * rr(.65, 1),
+    col: g.col, I: rr(...g.I), id: id++,
+  });
+}
+function trailGeometry() {
+  const n = trails.length, g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0]), 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  const A = new Float32Array(n * 4), B = new Float32Array(n * 4), C = new Float32Array(n * 4);
+  trails.forEach((t, i) => {
+    A.set([t.dx, t.dy, t.len, t.spd], i * 4);
+    B.set([t.phase, t.w, t.rf, t.id * 1.37], i * 4);
+    C.set([...t.col, t.I], i * 4);
+  });
+  g.setAttribute('aA', new THREE.InstancedBufferAttribute(A, 4));
+  g.setAttribute('aB', new THREE.InstancedBufferAttribute(B, 4));
+  g.setAttribute('aCol', new THREE.InstancedBufferAttribute(C, 4));
+  g.instanceCount = n;
+  return g;
+}
+const add = { blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false };
+function trailMat(mirror) {
+  return new THREE.ShaderMaterial({ vertexShader: TRAIL_VERT, fragmentShader: TRAIL_FRAG, uniforms: { ...U, uMirror: { value: mirror }, uMinPx: { value: mirror ? 1.6 : 1.0 } }, side: THREE.DoubleSide, ...add });
+}
+
+// ---- luzes distantes: [fx, fy, tipo, raio]   tipo: 0 branco-quente 1 ambar 2 verde-agua 3 vermelho 4 branco-frio 5 semaforo
+const LIGHTS = [
+  [.208, .128, 4, 1], [.527, .165, 4, 1], [.718, .144, 0, 2.2], [.911, .181, 0, 3.2], [.989, .224, 5, 2.6],
+  [.798, .239, 0, 3.0], [.594, .251, 0, 1.8], [.961, .255, 0, 1], [.482, .261, 4, 1], [.503, .266, 0, 1], [.693, .271, 0, 1],
+  [.845, .282, 0, 1], [.866, .298, 4, 1], [.735, .303, 0, 1], [.821, .314, 5, 2.2], [.878, .314, 1, 1.3], [.964, .314, 0, 1],
+  [.774, .324, 0, 1.6], [.854, .324, 0, 1.1], [.89, .324, 5, 1.5], [.917, .324, 5, 1.5], [.807, .330, 0, 1], [.688, .335, 0, 1],
+  [.747, .335, 0, 1.4], [.83, .335, 0, 1.2], [.94, .335, 0, 1.4], [.855, .331, 5, 1.2], [.917, .296, 5, 1.2], [.953, .352, 3, 1.2],
+  [.932, .356, 0, 1], [.899, .362, 0, 1.6], [.768, .367, 0, 2], [.878, .367, 1, 1], [.833, .367, 0, 1.4], [.863, .372, 0, 1.4],
+  [.821, .372, 0, 1.6], [.911, .404, 2, 1], [.77, .36, 1, 1.2], [.72, .345, 0, 1.4], [.79, .35, 3, 1.1], [.84, .35, 1, 1],
+  [.742, .372, 0, 2.6], [.778, .374, 0, 2.4], [.812, .378, 0, 2.2], [.70, .368, 1, 2.2], [.86, .352, 3, 2],
+];
+function lightsGeometry() {
+  const n = LIGHTS.length, g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  const P = new Float32Array(n * 4), Q = new Float32Array(n * 2);
+  LIGHTS.forEach((l, i) => {
+    P.set([l[0] * 2 - 1, 1 - l[1] * 2, l[3], l[2]], i * 4);
+    Q.set([R(), l[3] > 2.5 ? 1.3 : (l[3] > 1.3 ? 1.1 : .95)], i * 2);
+  });
+  g.setAttribute('aP', new THREE.InstancedBufferAttribute(P, 4));
+  g.setAttribute('aQ', new THREE.InstancedBufferAttribute(Q, 2));
+  g.instanceCount = n;
+  return g;
+}
+// ---- reflexos verticais: [fx, fyTopo, compr (fração da altura), larguraPx, r,g,b, I]
+const REFLS = [
+  [.695, .400, .20, 3, 1, .96, .90, 1.0], [.712, .400, .22, 2, 1, .96, .90, .9], [.727, .400, .18, 3, 1, .96, .90, 1.0],
+  [.752, .395, .14, 5, .88, .94, 1, .85], [.768, .395, .16, 5, .90, .95, 1, .9], [.784, .395, .13, 5, .88, .94, 1, .8], [.798, .395, .12, 4, .90, .95, 1, .7],
+  [.822, .385, .15, 5, .10, 1, .95, 2.2], [.842, .395, .10, 3, 1, .94, .8, .6], [.905, .395, .11, 4, .10, 1, .95, 1.6],
+  [.600, .398, .16, 4, 1, .10, .08, .9], [.628, .398, .18, 5, 1, .12, .08, 1.0], [.655, .398, .14, 4, 1, .50, .15, .8],
+  [.675, .398, .17, 3, 1, .85, .60, .8], [.575, .398, .12, 4, 1, .15, .10, .7],
+  [.250, .855, .13, 8, 1, .97, .92, 1.5], [.268, .735, .10, 3, 1, .90, .80, 1.2],
+];
+function reflGeometry() {
+  const n = REFLS.length, g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  const P = new Float32Array(n * 4), C = new Float32Array(n * 4);
+  REFLS.forEach((r, i) => { P.set([r[0] * 2 - 1, 1 - r[1] * 2, r[2] * 2, r[3]], i * 4); C.set([r[4], r[5], r[6], r[7]], i * 4); });
+  g.setAttribute('aP', new THREE.InstancedBufferAttribute(P, 4));
+  g.setAttribute('aC', new THREE.InstancedBufferAttribute(C, 4));
+  g.instanceCount = n;
+  return g;
+}
+
+// ------------------------------------------------------------------ cena
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(FOV, 1.78, .3, 300);
+camera.position.set(0, 0, 0);
+function applyProjection() {
+  camera.aspect = U.uAspect.value;
+  camera.updateProjectionMatrix();
+  camera.projectionMatrix.elements[8] = -VPX;
+  camera.projectionMatrix.elements[9] = -VPY;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+}
+function add3(mesh, order) { mesh.frustumCulled = false; mesh.renderOrder = order; scene.add(mesh); return mesh; }
+const fsMat = (frag, extra = {}) => new THREE.ShaderMaterial({ vertexShader: VERT_FS, fragmentShader: frag, uniforms: U, depthTest: false, depthWrite: false, ...extra });
+add3(new THREE.Mesh(quad, fsMat(BG_FRAG)), 0);
+const trailsGeo = trailGeometry();
+add3(new THREE.Mesh(trailsGeo, trailMat(0)), 1);
+add3(new THREE.Mesh(trailsGeo, trailMat(1)), 2);
+add3(new THREE.Mesh(reflGeometry(), new THREE.ShaderMaterial({ vertexShader: REFL_VERT, fragmentShader: REFL_FRAG, uniforms: U, side: THREE.DoubleSide, ...add })), 3);
+add3(new THREE.Mesh(quad, fsMat(SIDE_FRAG, { transparent: true })), 4);
+add3(new THREE.Mesh(lightsGeometry(), new THREE.ShaderMaterial({ vertexShader: LIGHT_VERT, fragmentShader: LIGHT_FRAG, uniforms: U, side: THREE.DoubleSide, ...add })), 5);
+
+// ---- pos-processamento
+let rtS, rtA1, rtB1, rtA2, rtB2;
+const post = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const pm = new THREE.Mesh(quad, null); pm.frustumCulled = false; post.add(pm);
+const vertUV = `varying vec2 vUv; void main(){ vUv=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }`;
+const brightMat = new THREE.ShaderMaterial({ vertexShader: vertUV, fragmentShader: BRIGHT_FRAG, uniforms: { tS: { value: null }, uTh: { value: .55 } }, depthTest: false });
+const blurMat = new THREE.ShaderMaterial({ vertexShader: vertUV, fragmentShader: BLUR_FRAG, uniforms: { tS: { value: null }, uDir: { value: new THREE.Vector2() } }, depthTest: false });
+const finalMat = new THREE.ShaderMaterial({
+  vertexShader: vertUV, fragmentShader: FINAL_FRAG, depthTest: false,
+  uniforms: { tS: { value: null }, tB1: { value: null }, tB2: { value: null }, uBuf: { value: new THREE.Vector2() }, uCells: { value: new THREE.Vector2() }, uPix: { value: 4 } },
+});
+function pass(mat, target) { pm.material = mat; renderer.setRenderTarget(target); renderer.render(post, postCam); }
+function blur(src, tmp, dst, w, h) {
+  blurMat.uniforms.tS.value = src.texture; blurMat.uniforms.uDir.value.set(1 / w, 0); pass(blurMat, tmp);
+  blurMat.uniforms.tS.value = tmp.texture; blurMat.uniforms.uDir.value.set(0, 1 / h); pass(blurMat, dst);
+}
+
+let cw = 320, ch = 180;
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  const P = Math.max(3, Math.round(Math.max(w / 340, h / 190)));      // px de CSS por pixel de arte
+  renderer.setSize(w, h, false);
+  const bw = renderer.domElement.width, bh = renderer.domElement.height;
+  const pix = P * DPR;
+  cw = Math.ceil(bw / pix); ch = Math.ceil(bh / pix);
+  U.uRes.value.set(cw, ch); U.uAspect.value = cw / ch;
+  applyProjection();
+  [rtS, rtA1, rtB1, rtA2, rtB2].forEach(r => r && r.dispose());
+  rtS = mkRT(cw, ch, THREE.NearestFilter);
+  const w1 = Math.max(8, cw >> 1), h1 = Math.max(8, ch >> 1), w2 = Math.max(8, cw >> 2), h2 = Math.max(8, ch >> 2);
+  rtA1 = mkRT(w1, h1, THREE.LinearFilter); rtB1 = mkRT(w1, h1, THREE.LinearFilter);
+  rtA2 = mkRT(w2, h2, THREE.LinearFilter); rtB2 = mkRT(w2, h2, THREE.LinearFilter);
+  finalMat.uniforms.uBuf.value.set(bw, bh);
+  finalMat.uniforms.uCells.value.set(cw, ch);
+  finalMat.uniforms.uPix.value = pix;
+  dirty = true;
+}
+function draw(t) {
+  U.uTime.value = t;
+  renderer.setRenderTarget(rtS); renderer.setClearColor(0x000000, 1); renderer.clear();
+  renderer.render(scene, camera);
+  const w1 = rtA1.width, h1 = rtA1.height, w2 = rtA2.width, h2 = rtA2.height;
+  brightMat.uniforms.uTh.value = .85; brightMat.uniforms.tS.value = rtS.texture; pass(brightMat, rtA1);
+  blur(rtA1, rtB1, rtA1, w1, h1);
+  brightMat.uniforms.uTh.value = 0; brightMat.uniforms.tS.value = rtA1.texture; pass(brightMat, rtA2);
+  blur(rtA2, rtB2, rtA2, w2, h2);
+  blur(rtA2, rtB2, rtA2, w2, h2);
+  finalMat.uniforms.tS.value = rtS.texture; finalMat.uniforms.tB1.value = rtA1.texture; finalMat.uniforms.tB2.value = rtA2.texture;
+  pass(finalMat, null);
+}
+
+// ------------------------------------------------------------------ laco
+let dirty = true, acc = parseFloat(qs.get('t') || '0') || 0, last = -1, prev = performance.now();
+const still = qs.has('still');
+addEventListener('resize', resize);
+resize();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - prev) / 1000, .1); prev = now;
+  if (!still) acc += dt * (reduce ? .35 : 1);
+  const tq = Math.floor(acc * FPS) / FPS;
+  if (tq !== last || dirty) { last = tq; dirty = false; draw(tq); }
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
