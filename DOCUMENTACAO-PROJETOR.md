@@ -183,16 +183,33 @@ Valores atuais: `tpryauto=1`, `diff_value=3`, `panelvalue=0`. [V]
   accel_delay,angle_add_sub,angle_report,allreg,...}` Leitura (só leitura, 2026-11-29): `motor_limit=1`, `motor_ctrl=00.400.01`, `motor_ctrl_time=2`, `cur_angle=0`,
   `cur_panelvalue=0`, `angle_report=12`, `accel_enable=1`.
 
-## Pendência futura: controlar o projetor pelo celular (sinal do controle remoto)
-Pedido do Carlos, ainda **não investigado**. Pontos de partida já conhecidos:
-- `framework.jar` define `KEYCODE_PRJ_KEYSTONE`; `PhoneWindowManager` intercepta teclas de motor (foco up/down) e de menu —
-  o controle chega ao sistema como `KeyEvent`, então descobrir quais keycodes cada botão gera é o primeiro passo
-  (`adb shell getevent -l` com o aparelho em repouso, apertando os botões).
-- Falta saber se o controle é **IR** (protocolo NEC/outro, com receptor no kernel) ou **Bluetooth/2.4 GHz**. Isso decide a rota:
-  IR → app de celular com emissor IR (a maioria dos celulares não tem), ou reproduzir o protocolo; BT/2.4 GHz → emular HID;
-  rede → `adb shell input keyevent <KEYCODE>` já funciona hoje pela LAN (ADB na porta 5555) como solução imediata,
-  mas deixa o ADB aberto na rede.
-- Também há broadcasts reutilizáveis (`android.intent.hotack_keystone`, `com.htc.auto_keystone`, `android.intent.projective_mode`).
+## O controle remoto é IR (2026-12-04) [V]
+Pedido do Carlos: controlar o projetor pelo celular. Primeiro passo, descobrir o tipo de controle.
+
+**Resultado: infravermelho.** Verificado no aparelho, só leitura:
+- `/proc/bus/input/devices` tem `sunxi-ir` (`7040000.s_cir`, `rc/rc0`, `event2`) e `sunxi-ir-uinput` (`event6`, com mapa completo de teclas); o módulo Bluetooth é o `aic8800_btlpm` e não há nenhum dispositivo HID Bluetooth pareado.
+- `getevent -lt` com o aparelho em repouso, apertando botões do controle: cada botão gera `MSC_SCAN` em `event2` e, no mesmo instante, `KEY_*` em `event6`. **Nenhum dispositivo de entrada novo apareceu** (um controle Bluetooth ou 2,4 GHz criaria um).
+
+Capturado (scancode → tecla do Linux → keycode do Android):
+
+| Scancode (`MSC_SCAN`) | Linux | Android | Botão |
+|---|---|---|---|
+| `0x01ff0002` | `KEY_T` (20) | `DPAD_DOWN` | seta para baixo |
+| `0x01ff001a` | `KEY_U` (22) | `DPAD_RIGHT` | seta para a direita |
+| (scancode não visto) | `KEY_R` (19) | `DPAD_UP` | seta para cima |
+
+Correção importante: `KEY_T`, `KEY_U` e `KEY_R` **não são letras**. Nos `.kl` do Android o número é o código do Linux; em `/vendor/usr/keylayout/sunxi-ir-uinput.kl`, `key 19`=`DPAD_UP`, `key 20`=`DPAD_DOWN`, `key 22`=`DPAD_RIGHT` (o `getevent` só rotula o código com o nome da tecla de teclado).
+
+**Mapa do controle** [D] (não testado botão por botão): `/vendor/usr/keylayout/customer_ir_ff00.kl`, escolhido por casar com os dois scancodes vistos (`0x02`→`DPAD_DOWN`, `0x1a`→`DPAD_RIGHT`). O byte baixo do scancode é a chave: `0x5c` BACK, `0x13` MENU, `0x07` OK (`DPAD_CENTER`), `0x03` cima, `0x0e` esquerda, `0x48` HOME, `0x0b` VOLUME_UP, `0x58` VOLUME_DOWN, `0x14` POWER, `0x01` mudo, `0x4f` SETTINGS, `0x1c` ENTER, `0x1e` DEL, `0x5a` vermelho, `0x0d` verde, `0x06` amarelo, `0x50` MEDIA_NEXT e os dígitos 0–9 (`0x1d`, `0x0f`, `0x11`, `0x12`, `0x4c`, `0x1b`, `0x17`, `0x4d`, `0x0a`). Teclas de fábrica no mesmo arquivo: `0x47` `PRJ_PIC_TEST`, `0x09` `PRJ_FACTORY_TEST`, `0x18` `PRJ_STRESS_TEST`. Há outros 19 `customer_ir_*.kl` (um por *customer code*) e um `customer_rc5_ir_04.kl` (RC-5) e o serviço `multi_ir_vendor` (`/vendor/bin/multi_ir_vendor`, parado) escolhe o mapa; não analisado.
+
+**Ainda não confirmado:**
+- O protocolo. `/sys/class/rc/rc0/protocols` lista todos como habilitados (`rc-5 nec rc-6 jvc sony …`), então não prova nada. O formato (*customer code* + 1 byte de comando, nomes `customer_ir_XXXX`) é o do NEC, mas é inferência. O prefixo `01ff` do scancode e o `ff00` do arquivo `.kl` não são idênticos; a relação entre os dois (ordem de bytes do *customer code*) não foi verificada.
+- Qual botão físico gera cada scancode, além das três setas.
+
+**Rotas para controlar pelo celular:**
+- Celular com emissor IR: reproduzir o NEC com o *customer code* do controle e os comandos da tabela (precisa antes confirmar o protocolo e os tempos).
+- Celular sem emissor IR (a maioria): `adb shell input keyevent <KEYCODE>` pela LAN (porta 5555) já funciona hoje, mas deixa o ADB aberto na rede.
+- Também há broadcasts reutilizáveis (`android.intent.hotack_keystone`, `com.htc.auto_keystone`, `android.intent.projective_mode`) e o `KEYCODE_PRJ_KEYSTONE` (`framework.jar`), interceptado pelo `PhoneWindowManager`.
 
 ## Observação dinâmica (`scripts/observar.sh`, 2026-11-29, logs em `logs/observacao-20261129-133808/`) [V]
 Horários do logcat estão em UTC (3 h a menos que o relógio do PC). O usuário mexeu em keystone, zoom e modo de projeção.
@@ -702,7 +719,7 @@ Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
    `framework.jar`.
 3. `tvserver` analisado (ver seção própria); gravador do `MirrorMode` identificado (Settings → `factorySetPanelValue` → `setLvdsConfig` → `saveConfig`). Falta: identificar quem zera o `.ini` no boot e quem reaplica `panelvalue` depois (experimento 1–6 confirmou a tabela e a reaplicação) e o formato da mensagem para o MIPS.
 4. Ler `decompilado/HotackSettings` (telas Projection*/Correct*).
-5. Sinal do controle remoto (ver "Pendência futura"), para controle pelo celular.
+5. Controle remoto: **é IR** (ver "O controle remoto é IR"). Falta confirmar o protocolo (NEC?), a tabela botão a botão e escolher a rota para o celular.
 6. Lote 2 de apps (decisão do Carlos: streaming, atualizadores/OTA). **Nada do lote 2 foi aplicado.**
 7. Antes de qualquer flash/ROM: **backup do eMMC feito** (ver seção "Backup do firmware pelo ADB"; imagens em `backup/20261130/`, fora do git). Falta guardar uma cópia fora deste PC.
 
