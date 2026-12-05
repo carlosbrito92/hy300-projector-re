@@ -184,30 +184,44 @@ Valores atuais: `tpryauto=1`, `diff_value=3`, `panelvalue=0`. [V]
   `cur_panelvalue=0`, `angle_report=12`, `accel_enable=1`.
 
 ## O controle remoto é IR (2026-12-04) [V]
-Pedido do Carlos: controlar o projetor pelo celular. Primeiro passo, descobrir o tipo de controle.
+Pedido do Carlos: controlar o projetor pelo celular. Primeiro passo, descobrir o tipo de controle e quais códigos cada botão envia.
 
 **Resultado: infravermelho.** Verificado no aparelho, só leitura:
 - `/proc/bus/input/devices` tem `sunxi-ir` (`7040000.s_cir`, `rc/rc0`, `event2`) e `sunxi-ir-uinput` (`event6`, com mapa completo de teclas); o módulo Bluetooth é o `aic8800_btlpm` e não há nenhum dispositivo HID Bluetooth pareado.
-- `getevent -lt` com o aparelho em repouso, apertando botões do controle: cada botão gera `MSC_SCAN` em `event2` e, no mesmo instante, `KEY_*` em `event6`. **Nenhum dispositivo de entrada novo apareceu** (um controle Bluetooth ou 2,4 GHz criaria um).
+- `getevent -lt`, apertando cada botão do controle: gera `MSC_SCAN` em `event2` e, no mesmo instante, `KEY_*` em `event6`. **Nenhum dispositivo de entrada novo apareceu** (um controle Bluetooth ou 2,4 GHz criaria um).
 
-Capturado (scancode → tecla do Linux → keycode do Android):
+**Como ler a captura.** O `getevent` rotula o código do Linux com nome de tecla de teclado (`KEY_T`, `KEY_PLAYPAUSE`...), mas isso **não é a tecla**: em `/vendor/usr/keylayout/sunxi-ir-uinput.kl` o número é o código do Linux e o nome ao lado é o keycode do Android (`key 20 DPAD_DOWN`, `key 164 VOLUME_MUTE`). O scancode tem a forma `01ff00CC` ou `00ff00CC`, e o **comando** é o byte baixo `CC`.
 
-| Scancode (`MSC_SCAN`) | Linux | Android | Botão |
+**Tabela medida no aparelho** [V], um botão por vez (13 botões):
+
+| Botão físico | Comando | Linux (rótulo do `getevent`) | Android |
 |---|---|---|---|
-| `0x01ff0002` | `KEY_T` (20) | `DPAD_DOWN` | seta para baixo |
-| `0x01ff001a` | `KEY_U` (22) | `DPAD_RIGHT` | seta para a direita |
-| (scancode não visto) | `KEY_R` (19) | `DPAD_UP` | seta para cima |
+| Seta baixo | `0x02` | 20 (`KEY_T`) | `DPAD_DOWN` |
+| Seta cima | `0x03` | 19 (`KEY_R`) | `DPAD_UP` |
+| Seta esquerda | `0x0e` | 21 (`KEY_Y`) | `DPAD_LEFT` |
+| Seta direita | `0x1a` | 22 (`KEY_U`) | `DPAD_RIGHT` |
+| OK | `0x07` | 23 (`KEY_I`) | `DPAD_CENTER` |
+| Voltar | `0x5c` | 4 (`KEY_3`) | `BACK` |
+| Casinha | `0x48` | 3 (`KEY_2`) | `HOME` |
+| Três traços | `0x13` | 82 (`KEY_KP0`) | `MENU` |
+| Volume + | `0x0b` | 24 (`KEY_O`) | `VOLUME_UP` |
+| Volume − | `0x58` | 25 (`KEY_P`) | `VOLUME_DOWN` |
+| Mudo | `0x01` | 164 (`KEY_PLAYPAUSE`) | `VOLUME_MUTE` |
+| Mouse (liga/desliga a seta) | `0x82` | 232 (`KEY_REPLY`) | `MOUSE` |
+| Miracast | `0x98` | 133 (`KEY_COPY`) | `F3` |
+| Projeção | `0x93` | 134 (`KEY_OPEN`) | `F4` |
 
-Correção importante: `KEY_T`, `KEY_U` e `KEY_R` **não são letras**. Nos `.kl` do Android o número é o código do Linux; em `/vendor/usr/keylayout/sunxi-ir-uinput.kl`, `key 19`=`DPAD_UP`, `key 20`=`DPAD_DOWN`, `key 22`=`DPAD_RIGHT` (o `getevent` só rotula o código com o nome da tecla de teclado).
+Os 14 comandos medidos batem com `/vendor/usr/keylayout/customer_ir_ff00.kl` (o byte de comando em decimal é a chave do arquivo), que é portanto o mapa deste controle.
 
-**Mapa do controle** [D] (não testado botão por botão): `/vendor/usr/keylayout/customer_ir_ff00.kl`, escolhido por casar com os dois scancodes vistos (`0x02`→`DPAD_DOWN`, `0x1a`→`DPAD_RIGHT`). O byte baixo do scancode é a chave: `0x5c` BACK, `0x13` MENU, `0x07` OK (`DPAD_CENTER`), `0x03` cima, `0x0e` esquerda, `0x48` HOME, `0x0b` VOLUME_UP, `0x58` VOLUME_DOWN, `0x14` POWER, `0x01` mudo, `0x4f` SETTINGS, `0x1c` ENTER, `0x1e` DEL, `0x5a` vermelho, `0x0d` verde, `0x06` amarelo, `0x50` MEDIA_NEXT e os dígitos 0–9 (`0x1d`, `0x0f`, `0x11`, `0x12`, `0x4c`, `0x1b`, `0x17`, `0x4d`, `0x0a`). Teclas de fábrica no mesmo arquivo: `0x47` `PRJ_PIC_TEST`, `0x09` `PRJ_FACTORY_TEST`, `0x18` `PRJ_STRESS_TEST`. Há outros 19 `customer_ir_*.kl` (um por *customer code*) e um `customer_rc5_ir_04.kl` (RC-5) e o serviço `multi_ir_vendor` (`/vendor/bin/multi_ir_vendor`, parado) escolhe o mapa; não analisado.
+- **Miracast e projeção** só geram `F3`/`F4`, teclas sem função própria no Android. O controle envia o sinal normalmente, então o botão de projeção "não funcionar" é falta de tratamento no software, não defeito do controle. **Quem deveria tratar `F3`/`F4` não foi verificado.**
+- **Prefixo do scancode** [?]: cada botão aparece como `01ff00CC` junto com a tecla `DOWN` e `00ff00CC` junto com a tecla `UP`, nos 14 botões. Hipótese: o driver liga o bit 24 enquanto o botão está pressionado; o endereço do controle seria `0x00ff` (NEC com endereço `0x00` e o inverso `0xFF`, o que explica `customer_ir_ff00`). Não verificado no código do driver. Segurar o botão repete o ciclo `DOWN`/`UP`.
+- **Não testados** [D] (só lidos no `customer_ir_ff00.kl`): power `0x14` (pode desligar o aparelho), os dígitos 0–9 (`0x1d`, `0x0f`, `0x11`, `0x12`, `0x4c`, `0x1b`, `0x17`, `0x4d`, `0x0a`), `0x5a` vermelho, `0x0d` verde, `0x06` amarelo, `0x50` `MEDIA_NEXT`, `0x4f` `SETTINGS`, `0x1c` `ENTER`, `0x1e` `DEL`, e teclas de fábrica (`0x47` `PRJ_PIC_TEST`, `0x09` `PRJ_FACTORY_TEST`, `0x18` `PRJ_STRESS_TEST`). O `0x04` é um segundo código para `MOUSE`, sem botão conhecido.
+- Há outros 19 `customer_ir_*.kl` (um por *customer code*) e um `customer_rc5_ir_04.kl` (RC-5); o serviço `multi_ir_vendor` (`/vendor/bin/multi_ir_vendor`, parado) escolhe o mapa; não analisado.
 
-**Ainda não confirmado:**
-- O protocolo. `/sys/class/rc/rc0/protocols` lista todos como habilitados (`rc-5 nec rc-6 jvc sony …`), então não prova nada. O formato (*customer code* + 1 byte de comando, nomes `customer_ir_XXXX`) é o do NEC, mas é inferência. O prefixo `01ff` do scancode e o `ff00` do arquivo `.kl` não são idênticos; a relação entre os dois (ordem de bytes do *customer code*) não foi verificada.
-- Qual botão físico gera cada scancode, além das três setas.
+**Ainda não confirmado:** o protocolo. `/sys/class/rc/rc0/protocols` lista todos como habilitados (`rc-5 nec rc-6 jvc sony …`), então não prova nada. O formato (endereço de 1 byte com inverso + 1 byte de comando) é o do NEC, mas é inferência; faltam a duração dos pulsos e o tratamento do prefixo.
 
 **Rotas para controlar pelo celular:**
-- Celular com emissor IR: reproduzir o NEC com o *customer code* do controle e os comandos da tabela (precisa antes confirmar o protocolo e os tempos).
+- Celular com emissor IR: reproduzir o NEC com endereço `0x00` e os comandos da tabela (precisa antes confirmar o protocolo e os tempos).
 - Celular sem emissor IR (a maioria): `adb shell input keyevent <KEYCODE>` pela LAN (porta 5555) já funciona hoje, mas deixa o ADB aberto na rede.
 - Também há broadcasts reutilizáveis (`android.intent.hotack_keystone`, `com.htc.auto_keystone`, `android.intent.projective_mode`) e o `KEYCODE_PRJ_KEYSTONE` (`framework.jar`), interceptado pelo `PhoneWindowManager`.
 
@@ -719,7 +733,7 @@ Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
    `framework.jar`.
 3. `tvserver` analisado (ver seção própria); gravador do `MirrorMode` identificado (Settings → `factorySetPanelValue` → `setLvdsConfig` → `saveConfig`). Falta: identificar quem zera o `.ini` no boot e quem reaplica `panelvalue` depois (experimento 1–6 confirmou a tabela e a reaplicação) e o formato da mensagem para o MIPS.
 4. Ler `decompilado/HotackSettings` (telas Projection*/Correct*).
-5. Controle remoto: **é IR** (ver "O controle remoto é IR"). Falta confirmar o protocolo (NEC?), a tabela botão a botão e escolher a rota para o celular.
+5. Controle remoto: **é IR** (ver "O controle remoto é IR"). Tabela de 14 botões medida; falta confirmar o protocolo (NEC?), quem trata `F3`/`F4` (Miracast e projeção) e escolher a rota para o celular.
 6. Lote 2 de apps (decisão do Carlos: streaming, atualizadores/OTA). **Nada do lote 2 foi aplicado.**
 7. Antes de qualquer flash/ROM: **backup do eMMC feito** (ver seção "Backup do firmware pelo ADB"; imagens em `backup/20261130/`, fora do git). Falta guardar uma cópia fora deste PC.
 
