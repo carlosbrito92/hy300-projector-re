@@ -6,7 +6,11 @@
         <!-- Só quem tem DUMP (shell, sistema) pode mandar o broadcast. -->
         <receiver android:name=".SetReceiver" android:exported="true"
             android:permission="android.permission.DUMP">
-            <intent-filter><action android:name="br.hy300.keystone.SET"/></intent-filter>
+            <intent-filter>
+                <action android:name="br.hy300.keystone.SET"/>
+                <action android:name="br.hy300.keystone.ROT90"/>
+                <action android:name="br.hy300.keystone.NORMAL"/>
+            </intent-filter>
         </receiver>
     </application>
 </manifest>
