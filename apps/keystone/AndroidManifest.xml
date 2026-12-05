@@ -2,8 +2,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="br.hy300.keystone" android:sharedUserId="android.uid.system">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="30"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application android:label="HY300 keystone">
-        <!-- Só quem tem DUMP (shell, sistema) pode mandar o broadcast. -->
+        <!-- Tela que mostra o endereço da página de controle (com o token). -->
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!-- Servidor HTTP da página de controle do celular. -->
+        <service android:name=".Servidor" android:exported="false"/>
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+        </receiver>
+        <!-- Ações pelo ADB. Só quem tem DUMP (shell, sistema) pode mandar o broadcast. -->
         <receiver android:name=".SetReceiver" android:exported="true"
             android:permission="android.permission.DUMP">
             <intent-filter>

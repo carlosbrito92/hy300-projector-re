@@ -1,4 +1,4 @@
-# keystone: manda os 4 cantos do keystone ao SurfaceFlinger (uid de sistema)
+# keystone: cantos do keystone, rotação de 90° e página de controle pelo celular (uid de sistema)
 
 `br.hy300.keystone` tem `sharedUserId=android.uid.system` e é assinado com a chave de plataforma (`tools/apk/keys/`, git-ignorada; é a chave de teste pública do AOSP, a mesma do launcher patchado). Existe porque o `adb shell` (uid 2000) **não pode** chamar a transação 1050 do SurfaceFlinger (`Operation not permitted`), e o app de Configurações, que roda como uid 1000, pode.
 
@@ -24,3 +24,20 @@ Os 8 valores do `SET` são inteiros em milésimos da tela, 0 a 999 (mesma unidad
 - Os valores vão para props `persist`, então sobrevivem a um reinício. O **Auto** do keystone (`persist.sys.tpryauto=1`) os reescreve; é preciso desligá-lo antes.
 
 Build: `./build.sh` (precisa de `tools/`). Instalar: `adb install -r keystone.apk`.
+
+## Página de controle pelo celular (rota 3)
+
+O app sobe um servidor HTTP na **porta 8300** a cada boot (`BootReceiver` → serviço em primeiro plano `Servidor`, para resistir ao `lowmemorykiller`). Para ver o endereço, abra a tela do app: `adb shell am start -n br.hy300.keystone/.MainActivity` (mostra `http://<ip>:8300/?t=<token>` na parede). Abra esse endereço no navegador do celular e salve como atalho. O IP vem por DHCP; vale reservá-lo no roteador.
+
+- **Token:** 128 bits aleatórios, gerados na primeira execução e guardados no app; exigido em toda requisição (403 sem ele). Não é versionado nem registrado no log.
+- **Rotas:** `GET /` (página com os botões "Girar 90°" e "Normal"), `GET /status`, `POST /rot90`, `POST /normal`. Nada mais: sem arquivos, sem comandos livres, corpo e cabeçalhos ignorados.
+- **Risco aceito:** HTTP sem TLS na LAN, num processo de uid de sistema. Quem enxergar o tráfego da rede vê o token. As ações só mexem no keystone.
+- Um cliente por vez, com tempo limite de 3 s por conexão.
+
+```sh
+curl "http://<ip>:8300/status?t=<token>"
+curl -X POST "http://<ip>:8300/rot90?t=<token>"
+```
+
+Diferente do broadcast do ADB, a rota HTTP **confere as props** depois de aplicar (repete uma vez se não bateram) e devolve erro 500 se continuarem erradas.
+
