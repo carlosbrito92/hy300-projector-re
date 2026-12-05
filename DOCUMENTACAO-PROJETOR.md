@@ -229,7 +229,20 @@ Os 14 comandos medidos batem com `/vendor/usr/keylayout/customer_ir_ff00.kl` (o 
 **Bluetooth do projetor e o celular como controle (2026-12-05) [V]:**
 - O Bluetooth funciona: ligado e visível (`SCAN_MODE_CONNECTABLE_DISCOVERABLE`), chip AIC8800 (`aic8800_btlpm`, `/dev/ttyS1`), pilha com A2DP (como fonte), headset, PAN e `HidHostService`. O projetor se anuncia como dispositivo de **áudio** (classe `0x200428`), não como alvo de teclado.
 - **Só parear não basta:** com o pareamento feito, a conexão caía em segundos. No log, o enlace sobe, o PAN abre e fecha, e o enlace cai com `reason:19` (HCI 0x13, *remote user terminated connection*): quem desliga é o celular. Hipótese [?]: ele não acha perfil útil num aparelho que se anuncia como áudio. Sem "Acesso à internet" ligado, o PAN não era o problema.
-- **Solução que funcionou:** o app de código aberto **Bluetooth Remote** (F-Droid, autor `jqssun`), que registra o celular como dispositivo HID (API `BluetoothHidDevice` do Android 9+), com o pareamento já existente. No projetor, o `HidHostService` lista o celular como conectado e o kernel criou três dispositivos de entrada novos: *Consumer Control* (`event7`), *Keyboard* (`event8`) e *Mouse* (`event9`), com o nome do celular. Isso prova que a conexão HID existe; **ainda não medi quais teclas chegam ao Android** (setas, OK, voltar, volume) nem se as de mídia/consumidor passam.
+- **Solução que funcionou:** o app de código aberto **Bluetooth Remote** (F-Droid, autor `jqssun`), que registra o celular como dispositivo HID (API `BluetoothHidDevice` do Android 9+), com o pareamento já existente. No projetor, o `HidHostService` lista o celular como conectado e o kernel criou três dispositivos de entrada novos: *Consumer Control* (`event7`), *Keyboard* (`event8`) e *Mouse* (`event9`), com o nome do celular. Isso prova que a conexão HID existe; **teclas medidas com `getevent` (2 capturas, 90 s e 30 s) [V]:** todas chegam pelo *Consumer Control* (`event7`), nenhuma pelo *Keyboard* (`event8`, zero eventos) e o `Generic.kl` as leva aos mesmos keycodes do controle IR:
+
+  | Tecla do app | Linux (`getevent`) | Android (`Generic.kl`) | Equivale no controle IR |
+  |---|---|---|---|
+  | Cima, baixo, esquerda, direita | `KEY_UP/DOWN/LEFT/RIGHT` | `DPAD_UP/DOWN/LEFT/RIGHT` | setas |
+  | OK | `KEY_SELECT` | `DPAD_CENTER` | OK |
+  | Voltar | `KEY_BACK` | `BACK` | voltar |
+  | Home | `KEY_HOMEPAGE` | `HOME` | casinha |
+  | Menu | `KEY_MENU` | `MENU` | três traços |
+  | Volume ± | `KEY_VOLUMEUP/DOWN` | `VOLUME_UP/DOWN` | volume ± |
+  | Mudo | `KEY_MUTE` | `VOLUME_MUTE` | mudo |
+  | Canal ± | `KEY_CHANNELUP/DOWN` | `CHANNEL_UP/DOWN` | (o controle IR não tem) |
+
+  O *Mouse* (`event9`) também chega (movimento, roda, clique). **Não testados:** `F3` (Miracast), `F4` (projeção) e o botão de mouse do controle IR (`0x82`); a combinação do bugreport (mudo, esquerda, baixo, direita, cima, mudo) passa a ser possível por aqui, então evitá-la. Medido só no nível do kernel: não conferi a reação na tela para cada tecla.
 - **Alcance:** HID cobre as teclas do mapa de IR (DPAD, `HOME`, `BACK`, volume, mudo). **Não** cobre keystone nem modo de projeção, que são broadcasts: para isso continua valendo o serviço da rota 3 (por Wi-Fi).
 
 ## Observação dinâmica (`scripts/observar.sh`, 2026-11-29, logs em `logs/observacao-20261129-133808/`) [V]
