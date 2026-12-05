@@ -226,6 +226,12 @@ Os 14 comandos medidos batem com `/vendor/usr/keylayout/customer_ir_ff00.kl` (o 
 - Celular sem emissor IR (a maioria): `adb shell input keyevent <KEYCODE>` pela LAN (porta 5555) já funciona hoje, mas deixa o ADB aberto na rede.
 - Também há broadcasts reutilizáveis (`android.intent.hotack_keystone`, `com.htc.auto_keystone`, `android.intent.projective_mode`) e o `KEYCODE_PRJ_KEYSTONE` (`framework.jar`), interceptado pelo `PhoneWindowManager`.
 
+**Bluetooth do projetor e o celular como controle (2026-12-05) [V]:**
+- O Bluetooth funciona: ligado e visível (`SCAN_MODE_CONNECTABLE_DISCOVERABLE`), chip AIC8800 (`aic8800_btlpm`, `/dev/ttyS1`), pilha com A2DP (como fonte), headset, PAN e `HidHostService`. O projetor se anuncia como dispositivo de **áudio** (classe `0x200428`), não como alvo de teclado.
+- **Só parear não basta:** com o pareamento feito, a conexão caía em segundos. No log, o enlace sobe, o PAN abre e fecha, e o enlace cai com `reason:19` (HCI 0x13, *remote user terminated connection*): quem desliga é o celular. Hipótese [?]: ele não acha perfil útil num aparelho que se anuncia como áudio. Sem "Acesso à internet" ligado, o PAN não era o problema.
+- **Solução que funcionou:** o app de código aberto **Bluetooth Remote** (F-Droid, autor `jqssun`), que registra o celular como dispositivo HID (API `BluetoothHidDevice` do Android 9+), com o pareamento já existente. No projetor, o `HidHostService` lista o celular como conectado e o kernel criou três dispositivos de entrada novos: *Consumer Control* (`event7`), *Keyboard* (`event8`) e *Mouse* (`event9`), com o nome do celular. Isso prova que a conexão HID existe; **ainda não medi quais teclas chegam ao Android** (setas, OK, voltar, volume) nem se as de mídia/consumidor passam.
+- **Alcance:** HID cobre as teclas do mapa de IR (DPAD, `HOME`, `BACK`, volume, mudo). **Não** cobre keystone nem modo de projeção, que são broadcasts: para isso continua valendo o serviço da rota 3 (por Wi-Fi).
+
 ## Observação dinâmica (`scripts/observar.sh`, 2026-11-29, logs em `logs/observacao-20261129-133808/`) [V]
 Horários do logcat estão em UTC (3 h a menos que o relógio do PC). O usuário mexeu em keystone, zoom e modo de projeção.
 
@@ -734,7 +740,7 @@ Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
    `framework.jar`.
 3. `tvserver` analisado (ver seção própria); gravador do `MirrorMode` identificado (Settings → `factorySetPanelValue` → `setLvdsConfig` → `saveConfig`). Falta: identificar quem zera o `.ini` no boot e quem reaplica `panelvalue` depois (experimento 1–6 confirmou a tabela e a reaplicação) e o formato da mensagem para o MIPS.
 4. Ler `decompilado/HotackSettings` (telas Projection*/Correct*).
-5. Controle remoto: **é IR** (ver "O controle remoto é IR"). Tabela de 14 botões medida; falta confirmar o protocolo (NEC?), quem trata o `F3` (Miracast) e se há ação possível para o `F4` (projeção) e escolher a rota para o celular.
+5. Controle remoto: **é IR** (ver "O controle remoto é IR"). Tabela de 14 botões medida; falta confirmar o protocolo (NEC?), quem trata o `F3` (Miracast) e se há ação possível para o `F4` (projeção). Rota para o celular: **Bluetooth HID funciona** (app Bluetooth Remote, ver a seção); falta medir quais teclas chegam e fazer o serviço da rota 3 (Wi-Fi) para keystone e modo de projeção.
 6. Lote 2 de apps (decisão do Carlos: streaming, atualizadores/OTA). **Nada do lote 2 foi aplicado.**
 7. Antes de qualquer flash/ROM: **backup do eMMC feito** (ver seção "Backup do firmware pelo ADB"; imagens em `backup/20261130/`, fora do git). Falta guardar uma cópia fora deste PC.
 
