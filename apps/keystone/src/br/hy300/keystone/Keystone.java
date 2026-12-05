@@ -64,6 +64,10 @@ final class Keystone {
         sp.edit().putBoolean("girado", false).commit();
     }
 
+    static synchronized void alterna(Context c) throws Exception {
+        if (prefs(c).getBoolean("girado", false)) normal(c); else rot90(c);
+    }
+
     /** Envia, espera o SurfaceFlinger gravar as props, confere e repete uma vez se não bateu. */
     private static void aplicaEConfere(int[] vals, String auto) throws Exception {
         for (int tentativa = 0; tentativa < 2; tentativa++) {

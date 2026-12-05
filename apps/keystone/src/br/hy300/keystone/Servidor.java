@@ -47,6 +47,9 @@ public class Servidor extends Service {
             token = Keystone.token(this);
             fio = new Thread(this::atende, "http");
             fio.start();
+            Thread botao = new Thread(new BotaoProjecao(this), "ir");
+            botao.setDaemon(true);
+            botao.start();
         }
         return START_STICKY;
     }

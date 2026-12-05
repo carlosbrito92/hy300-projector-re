@@ -41,3 +41,9 @@ curl -X POST "http://<ip>:8300/rot90?t=<token>"
 
 Diferente do broadcast do ADB, a rota HTTP **confere as props** depois de aplicar (repete uma vez se não bateram) e devolve erro 500 se continuarem erradas.
 
+## Botão de projeção do controle IR (alterna o giro)
+
+`BotaoProjecao` (thread do `Servidor`) lê os eventos do controle IR direto do kernel e, a cada aperto do botão de projeção (`KEY_OPEN` = 134, comando IR `0x93`, `F4` no Android; o sistema não faz nada com ele), alterna girar e voltar ao normal. Acha o dispositivo pelo nome (`sunxi-ir-uinput`, em `/sys/class/input/eventN/device/name`) porque o número muda entre boots. Funciona porque os nós `/dev/input/event*` são legíveis por todos e o SELinux está `Permissive` neste aparelho. O app só observa: a tecla continua chegando ao Android. Só o aperto conta (`value=1`); a repetição de quem segura o botão é ignorada, e a leitura é refeita sozinha se falhar.
+
+**Limite conhecido:** no YouTube, o dono relatou que o vídeo reiniciou ao girar. O log de 18 giros (9 pares, de 15:46 a 15:47, com YouTube e outro app) **não mostra** `Video surface changed`, `MediaSession` recriada nem troca de atividade nos 6 s seguintes a nenhum giro, então a causa **não está explicada** [?]. Não se sabe se foi o giro (o log só vê o ciclo de vida das atividades e as mensagens do player do YouTube) ou outra ação. Um reinício anterior, esse sim explicado, veio da tela do app cobrindo o YouTube (`MainActivity` aberta por `am start`): evitar abri-la com vídeo tocando.
+
