@@ -756,6 +756,7 @@ Leituras só de leitura pelo `adb`, sem reiniciar:
 - `ro.oem_unlock_supported=1`, `sys.oem_unlock_allowed=1`: pode haver destravamento do bootloader (não testado).
 - Partições A/B (`androidboot.slot_suffix=_b`), `bootloader_{a,b}`, `env_{a,b}`, `Reserve0`.
 - `/proc/cmdline` dá permissão negada ao shell; o mesmo conteúdo sai do `dmesg`.
+- **Porta USB A (2026-12-17) [V/?]:** `otg_role: usb_device` (`/sys/devices/platform/soc@2900000/soc@2900000:usbc0@0/otg_role`), `4100000.udc-controller` em `not attached`; `ehci0/1/2` e `ohci0/1/2` sem dispositivos, e **um pendrive na porta A não foi detectado em nenhum controlador**. Indício de que a porta A é a OTG em modo dispositivo (não conclusivo: pendrive ou energia). Para ligar ao PC: cabo A–A **só de dados, sem o fio de 5 V**; um A–A comum pode danificar as portas. Validar antes com `adb devices` por USB.
 - **FEL: não verificado.** Só se testa com o SoC reiniciado em modo de boot da ROM; o gatilho deste modelo é desconhecido.
 
 ## Estado atual e pendências (2026-11-30)
