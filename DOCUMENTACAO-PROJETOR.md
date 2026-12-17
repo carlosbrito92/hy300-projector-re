@@ -748,6 +748,16 @@ Verificado **no aparelho ligado** (adb por rede, build `UI_Veng.projector.202412
 
 **Lacunas que esta documentação preenche [D/V]:** nenhum dos repositórios lidos menciona `factorySetPanelValue`, a cópia do `panel_config.ini` do `vendor` para a `Reserve0` por `ota.complete_ota_update`, a leitura do `MirrorMode` pelo `tvserver` no modelo do `vendor`, nem o fluxo `zeasn`/`360mads`/`pb-api.aodintech.com` do protetor de tela.
 
+## Secure boot e verified boot (2026-12-17) [V/?]
+Leituras só de leitura pelo `adb`, sem reiniciar:
+- `/sys/class/sunxi_info/sys_info`: `sunxi_secure: normal` [V]. Indício de que o secure boot do SoC (eFuse que exige imagens assinadas) **não** está ativo [?]; o eFuse em si não foi lido.
+- `ro.boot.secure_os_exist=0` (sem TEE). `ro.secure=1`, `ro.debuggable=0`, `ro.adb.secure=1`.
+- AVB 2.0 **ativo e travado**: `ro.boot.vbmeta.device_state=locked`, `vbmeta_{a,b}`, `vbmeta_system_*`, `vbmeta_vendor_*` presentes. Uma imagem própria só inicia se o bootloader aceitar o `vbmeta`; a chave que ele confia é desconhecida.
+- `ro.oem_unlock_supported=1`, `sys.oem_unlock_allowed=1`: pode haver destravamento do bootloader (não testado).
+- Partições A/B (`androidboot.slot_suffix=_b`), `bootloader_{a,b}`, `env_{a,b}`, `Reserve0`.
+- `/proc/cmdline` dá permissão negada ao shell; o mesmo conteúdo sai do `dmesg`.
+- **FEL: não verificado.** Só se testa com o SoC reiniciado em modo de boot da ROM; o gatilho deste modelo é desconhecido.
+
 ## Estado atual e pendências (2026-11-30)
 **Feito:** baseline de pacotes; lote 1 desativado (9 pacotes, reiniciado, menu de projeção abre sem erro); mapeamento das
 props; decompilação do `services.jar` e do Settings; observação dinâmica e **guiada** de zoom, modo de projeção e
@@ -763,7 +773,7 @@ Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 5. Controle remoto: **é IR** (ver "O controle remoto é IR"). Tabela de 14 botões medida; falta confirmar o protocolo (NEC?), quem trata o `F3` (Miracast) e se há ação possível para o `F4` (projeção). Rota para o celular: **Bluetooth HID funciona** (app Bluetooth Remote, ver a seção); falta medir quais teclas chegam e fazer o serviço da rota 3 (Wi-Fi) para keystone e modo de projeção.
 6. Lote 2 de apps (decisão do Carlos: streaming, atualizadores/OTA). **Nada do lote 2 foi aplicado.**
 7. Antes de qualquer flash/ROM: **backup do eMMC feito** (ver seção "Backup do firmware pelo ADB"; imagens em `backup/20261130/`, fora do git). Falta guardar uma cópia fora deste PC.
-8. **Próximo passo:** verificar **secure boot** (assinatura da imagem no bootloader) e acesso ao **FEL**, antes de pensar em imagem própria (C/Rust). Não verificado.
+8. **Próximo passo:** testar o **FEL** (exige reiniciar; gatilho desconhecido) e descobrir a chave aceita no `vbmeta` (ver "Secure boot e verified boot"). Secure boot do SoC: indício de desligado.
 
 **Desfazer o lote 1:** `adb shell pm enable <pacote>` (lista em `pacotes-baseline.txt`/seção 4.1 do handover).
 
