@@ -113,6 +113,8 @@ Datas = dia do commit (fuso do autor, UTC-3). Confiança: **[D]** código lido �
 ## Estado
 Keystone, zoom e modos de projeção diagnosticados até o código nativo (SurfaceFlinger, `libkeystone.so`, `libPxScale.so`, `tvserver`); backup do eMMC feito. Em aberto: o `3→0` original (o `tvserver` lê o `MirrorMode` do `vendor`, resolvido; candidato: cópia do `vendor` para a `Reserve0` por `update_engine.rc` após uma atualização OTA, a confirmar no aparelho), inclinação física e a rota para controlar pelo celular (o controle é IR, 14 botões medidos; protocolo por confirmar). Lista completa na seção "Estado atual e pendências" do documento.
 
+**Próximo passo:** verificar se o aparelho tem **secure boot** (se o bootloader confere assinatura da imagem) e se o modo **FEL** está acessível (rede de segurança para qualquer imagem própria, junto com o backup do eMMC). Nada disso foi verificado ainda; só depois disso vale pensar em compilar firmware próprio em C ou Rust (hoje, só componentes nativos e patches são seguros).
+
 ## Outras referências
 `shift/sun50iw12p1-research` (porte de Linux mainline para o H713): complementar, mas os docs de FEL/backup são não verificados e se contradizem; avaliação detalhada em `DOCUMENTACAO-PROJETOR.md`, seção "Avaliação de outro repositório".
 

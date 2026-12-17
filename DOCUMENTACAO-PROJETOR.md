@@ -763,6 +763,7 @@ Aparelho deixado com Auto On, calibrado nivelado (`angle_set=4`).
 5. Controle remoto: **é IR** (ver "O controle remoto é IR"). Tabela de 14 botões medida; falta confirmar o protocolo (NEC?), quem trata o `F3` (Miracast) e se há ação possível para o `F4` (projeção). Rota para o celular: **Bluetooth HID funciona** (app Bluetooth Remote, ver a seção); falta medir quais teclas chegam e fazer o serviço da rota 3 (Wi-Fi) para keystone e modo de projeção.
 6. Lote 2 de apps (decisão do Carlos: streaming, atualizadores/OTA). **Nada do lote 2 foi aplicado.**
 7. Antes de qualquer flash/ROM: **backup do eMMC feito** (ver seção "Backup do firmware pelo ADB"; imagens em `backup/20261130/`, fora do git). Falta guardar uma cópia fora deste PC.
+8. **Próximo passo:** verificar **secure boot** (assinatura da imagem no bootloader) e acesso ao **FEL**, antes de pensar em imagem própria (C/Rust). Não verificado.
 
 **Desfazer o lote 1:** `adb shell pm enable <pacote>` (lista em `pacotes-baseline.txt`/seção 4.1 do handover).
 
